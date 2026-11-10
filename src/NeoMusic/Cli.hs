@@ -14,6 +14,7 @@ data Invocation
   | Export String FilePath FilePath [String]
     -- ^ midi, sheet, hybrid or staff to a file, with flags
   | SheetStdout FilePath [String]
+  | Analyze FilePath
   | Check FilePath
   deriving (Eq, Show)
 
@@ -35,6 +36,7 @@ usage = unlines
   , "       neo-music {midi|sheet|hybrid|staff} song.neomusic -o output [sheet/hybrid: --marks] [staff: --pdf --no-numbers]"
   , "       neo-music sheet song.neomusic [--marks]      (numeric sheet to stdout)"
   , "       neo-music check song.neomusic"
+  , "       neo-music analyze song.neomusic     (peaks, master gain, active notes, LUFS)"
   , ""
   , "audio options:"
   , "  --rate HZ          sample rate, 8000..192000 (default: the score's, usually 44100)"
@@ -59,6 +61,7 @@ parseArgs args = case args of
   "staff" : input : "-o" : output : flags | all (`elem` ["--pdf", "--no-numbers"]) flags ->
     Right (Export "staff" input output flags)
   "sheet" : input : flags | all (== "--marks") flags -> Right (SheetStdout input flags)
+  ["analyze", input] -> Right (Analyze input)
   ["check", input] -> Right (Check input)
   _ -> Left usage
 

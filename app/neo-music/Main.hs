@@ -2,6 +2,11 @@ module Main (main) where
 
 import qualified Data.ByteString.Lazy as BL
 import qualified NeoMusic.Audio as A
+import qualified NeoMusic.Analysis as Analysis
+import qualified Data.Vector.Unboxed as V
+import Data.ByteString.Builder (doubleLE, hPutBuilder)
+import System.IO (IOMode(WriteMode), withBinaryFile)
+import Control.Monad (forM_)
 import NeoMusic.Language
 import NeoMusic.Midi (midi)
 import NeoMusic.Numeric (NumericView (..), numericHtml, numericPage, plain)
@@ -12,11 +17,11 @@ import System.Directory (findExecutable)
 import System.FilePath (dropExtension, searchPathSeparator, takeExtension, (</>))
 import System.Info (os)
 import System.IO.Temp (withSystemTempDirectory)
-import Data.List (intercalate)
+import Data.List (intercalate, isInfixOf, isPrefixOf)
 import Data.Maybe (isJust)
 import NeoMusic.Cli
-import System.Process (callProcess)
-import System.Exit (die)
+import System.Process (callProcess, readProcessWithExitCode)
+import System.Exit (die, ExitCode(..))
 
 main :: IO ()
 main = do
@@ -28,6 +33,7 @@ main = do
     Export command input output flags -> run command input output flags
     SheetStdout input flags -> readDocument input >>= \doc ->
       orDie (numericPage (plain {showMarks = not (null flags)}) (performance doc) (score doc)) >>= putStr
+    Analyze input -> analyzeFile input
     Check input -> do
       doc <- readDocument input
       timeline <- orDie (S.render (performance doc) (score doc))
@@ -97,3 +103,31 @@ run command input output flags = do
         callProcess program ["--pdf","-o",dropExtension output,output]
       else pure ()
     _ -> die ("unknown command: "++command)
+
+-- Floating-point input preserves overs even with normalization disabled, so
+-- loudness measurement does not silently measure a clipped PCM export.
+analyzeFile :: FilePath -> IO ()
+analyzeFile input = do
+  doc <- readDocument input
+  timeline <- orDie (S.render (performance doc) (score doc))
+  let mix = S.mix (performance doc)
+  (stats, l, r) <- orDie (Analysis.analyze mix timeline)
+  putStr (Analysis.report stats)
+  ffmpeg <- findExecutable "ffmpeg"
+  case ffmpeg of
+    _ | V.null l -> putStrLn "Integrated loudness/true peak undefined: empty render."
+    Nothing -> putStrLn "Integrated loudness/true peak unavailable: install ffmpeg."
+    Just program -> withSystemTempDirectory "neomusic-analysis" $ \dir -> do
+      let raw = dir </> "master.f64"
+      withBinaryFile raw WriteMode $ \handle ->
+        forM_ [0, 4096 .. V.length l - 1] $ \offset ->
+          hPutBuilder handle (mconcat [doubleLE (l V.! i) <> doubleLE (r V.! i)
+            | i <- [offset .. min (V.length l - 1) (offset + 4095)]])
+      (status, _, err) <- readProcessWithExitCode program
+        ["-nostdin", "-hide_banner", "-nostats", "-f", "f64le", "-ar", show (A.mixRate mix),
+         "-ac", "2", "-i", raw, "-af", "ebur128=peak=true", "-f", "null", "-"] ""
+      case status of
+        ExitSuccess -> case dropWhile (not . isInfixOf "Summary:") (lines err) of
+          [] -> die "ffmpeg succeeded but returned no EBU R128 summary"
+          summary -> putStrLn (unlines ("FFmpeg EBU R128 (mastered float audio):" : takeWhile (\line -> not ("[" `isPrefixOf` line || "size=" `isPrefixOf` line)) (drop 1 summary)))
+        _ -> die ("ffmpeg loudness analysis failed:\n" ++ err)

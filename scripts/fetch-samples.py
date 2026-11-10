@@ -15,8 +15,10 @@ Libraries (pick with --only; default all):
   rock      Big Rusty Drums and the FreePats direct electric guitar (both CC0),
             through examples/neomusic/rock/prepare.py --fetch (about 0.7 GB)
 
+  bass      Fashionbass direct electric bass, through bass/prepare.py (~302 MiB)
+
 Every download and every extracted file is checked against SHA-256 values in
-examples/neomusic/samples.lock.json. Python 3 standard library only; the rooms,
+examples/neomusic/samples.lock.json or each preparation script's source manifest. Python 3 standard library only; the rooms,
 acoustic and rock steps also run their own scripts (acoustic and rock need
 ffmpeg; rock also needs bsdtar or 7z).
 Use --archive-dir to keep downloads somewhere reusable; without --fetch a
@@ -148,14 +150,14 @@ def main():
     parser.add_argument('--samples', default=default, required=default is None,
                         help='directory to fill (default: $NEOMUSIC_SAMPLES)')
     parser.add_argument('--archive-dir', help='download cache (default: SAMPLES/downloads)')
-    parser.add_argument('--only', action='append', choices=['vsco', 'rooms', 'acoustic', 'rock'],
+    parser.add_argument('--only', action='append', choices=['vsco', 'rooms', 'acoustic', 'rock', 'bass'],
                         help='fetch just this library (repeatable)')
     parser.add_argument('--fetch', action='store_true', help='download missing archives')
     args = parser.parse_args()
     samples = Path(args.samples).expanduser().resolve()
     archives = Path(args.archive_dir).expanduser().resolve() if args.archive_dir else samples / 'downloads'
     lock = json.loads(LOCK.read_text())
-    chosen = args.only or ['vsco', 'rooms', 'acoustic', 'rock']
+    chosen = args.only or ['vsco', 'rooms', 'acoustic', 'rock', 'bass']
     if 'vsco' in chosen:
         vsco(lock, samples, archives, args.fetch)
     if 'rooms' in chosen:
@@ -164,6 +166,9 @@ def main():
         acoustic(samples, Path(args.archive_dir).expanduser().resolve() if args.archive_dir else None, args.fetch)
     if 'rock' in chosen:
         rock(samples, archives, args.fetch)
+    if 'bass' in chosen:
+        command = [sys.executable, str(EXAMPLES / 'bass' / 'prepare.py'), '--samples', str(samples), '--archive-dir', str(archives)]
+        subprocess.run(command + (['--fetch'] if args.fetch else []), check=True)
     print(f'Ready: export NEOMUSIC_SAMPLES={samples}')
 
 

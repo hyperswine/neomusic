@@ -1,0 +1,126 @@
+-- Canopy Lights II: Afterglow. Original theme reimagined as atmospheric J-pop.
+-- D major, 4/4, 108 BPM. 48 bars: intro 4 | A 8 | A' 8 | bridge 8 | chorus 16 | coda 4.
+-- Offbeat piano comping, 3+3+2 harp accents, melodic recorded electric bass,
+-- maj9/min9 colours, IV-V-iii-vi lift, borrowed minor iv in the bridge.
+-- All timing is explicit; humanize varies touch/onset without adding tempo writers.
+tempo 108
+tuning 12 at C4
+meter 4
+key D
+sound pf = gain ((0.6 + 0.4 * velocity) * adsr 0.002 0 1 0.65) sampled "acoustic/salamander.sfz"
+sound hp = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 1.1) sampled "vsco/harp.sfz"
+sound bell = gain ((0.4 + 0.6 * velocity) * adsr 0.001 0 1 1.2) sampled "vsco/glockenspiel.sfz"
+sound fl = gain ((0.6 + 0.4 * velocity) * adsr 0.08 0.12 0.85 0.3) sampled "vsco/flute.sfz"
+sound eb = gain ((0.45 + 0.55 * velocity) * adsr 0.003 0 1 0.15) lowpass (hz 2800) 0.1 sampled "bass/fashionbass.sfz"
+sound air from basic
+  osc triangle unison 3 detune 10
+  osc sine gain 0.5
+  amp velocity * adsr 1.8 2 0.65 2.5
+  cutoff filter 450 0.15 (lfo sine 0.12) 1.6 0.3
+  resonance 0.05 highpass 160 width 0.8
+sound str = gain ((0.5 + 0.5 * velocity) * adsr 0.12 0 1 0.9) sampled "vsco/strings.sfz"
+sound kd = sampled "rock/kick.sfz"
+sound sd = sampled "rock/sidestick.sfz"
+sound hh = sampled "rock/hat-closed.sfz"
+reverb space "rooms/jack-lyons/jack-lyons-lp2-stereo.wav" wet 0.38 predelay 0
+master rate 44100 bits 24 peak 0.8 tail 5
+instrument melody = pf gain 2.2 pan 0.08 send 0.4
+instrument comp = pf gain 1.0 pan -0.25 send 0.32
+instrument harp = hp gain 1.8 pan -0.35 send 0.5
+instrument glock = bell gain 6.4 pan 0.45 send 0.55
+instrument flute = fl gain 5.2 pan 0.25 send 0.5
+instrument bass = eb gain 1.05 send 0.08
+instrument pad = air gain 0.12 send 0.65
+instrument strings = str gain 0.5 pan 0.12 send 0.55
+instrument kick = kd gain 1.5 send 0.08 pitch 36
+instrument snare = sd gain 2.0 pan 0.08 send 0.2 pitch 37
+instrument hat = hh gain 0.5 pan -0.18 send 0.12 pitch 42
+
+-- Rootless midrange colours leave the bass and lead room.
+DM = (1 6 9 16)
+Bm = (2 6 9 13)
+GM = (-1 2 6 9)
+A = (1 7 11 18)
+Fm = (1 4 9 13)
+Em = (-1 2 7 11)
+B = (3 9 13 18)
+Gm = (-2 2 4 7)
+Ddom = (0 6 9 16)
+compBar c = gate 0.8 [_:1/2 vel 0.65 [c:1/2] _:1/2 c:1 vel 0.7 [c:1/2] _:1]
+compA = compBar DM compBar Bm compBar GM compBar A compBar DM compBar Bm compBar Em compBar A
+compB = compBar Em compBar A compBar Fm compBar B compBar Em compBar Gm compBar DM compBar A
+compC = compBar GM compBar A compBar Fm compBar Bm compBar Em compBar A compBar DM compBar Ddom
+
+-- Every harp cell is four beats. Accent groups 3+3+2 cross the backbeat.
+roll #r #a #b #c = [vel 0.8 [r:1/2] a:1/2 b:1/2 vel 0.9 [c:1/2] b:1/2 a:1/2 vel 0.85 [b:1/2] c:1/2]
+rD = roll -10 6 9 16
+rBm = roll -13 2 9 13
+rG = roll -17 2 9 18
+rA = roll -15 7 11 18
+rF = roll -18 4 9 13
+rE = roll -20 2 7 11
+rB = roll -13 3 9 18
+rGm = roll -17 2 7 10
+harpA = rD rBm rG rA rD rBm rE rA
+harpB = rE rA rF rB rE rGm rD rA
+harpC = rG rA rF rBm rE rA rD rD
+
+-- The original A-B-D-F# rise returns with pickups and notes held over beats.
+m1 = _:1/2 9:1/2 11:1/2 14:3/2 18:1
+m2 = 18:3/2 16:1/2 _:1/2 14:1/2 13:1
+m3 = _:1/2 11:1 14:1/2 18:1 16:1
+m4 = 13:3/2 11:1/2 9:1 _:1
+m5 = _:1/2 9:1/2 11:1/2 14:1 19:1 18:1/2
+m6 = 18:1 16:1/2 14:1 _:1/2 13:1
+m7 = 11:3/2 14:1/2 16:1 14:1/2 11:1/2
+m8 = 13:2 _:1/2 9:1/2 11:1
+melA = m1 m2 m3 m4 m5 m6 m7 m8
+-- Higher chorus: a clearer singable arc with space after the syncopation.
+c1 = _:1/2 14:1/2 18:1 21:3/2 18:1/2
+c2 = 16:3/2 18:1/2 16:1 13:1
+c3 = _:1/2 13:1/2 16:1 21:1 18:1
+c4 = 18:3/2 16:1/2 14:3/2 _:1/2
+c5 = 14:1 16:1/2 19:3/2 18:1
+c6 = 16:3/2 13:1/2 _:1/2 11:1/2 9:1
+c7 = 14:2 16:1/2 18:1 16:1/2
+c8 = 14:3 _:1
+chorus = c1 c2 c3 c4 c5 c6 c7 c8
+fluteB = _:1/2 11:1/2 14:1 16:2   13:3/2 11:1/2 9:2
+  9:1 13:1/2 16:3/2 13:1   15:2 13:1 11:1
+  11:3/2 14:1/2 16:2   14:1 10:1 7:3/2 _:1/2
+  6:1 9:1/2 14:3/2 16:1   13:3 _:1
+
+-- Bass anticipates the next root on the last eighth; five velocity layers.
+bp #r #f #n = gate 0.84 [r:1 _:1/2 r:1/2 f:3/4 _:1/4 r:1/2 n:1/2]
+bassA = bp -22 -15 -25 bp -25 -18 -29 bp -29 -22 -27 bp -27 -20 -22 bp -22 -15 -25 bp -25 -18 -20 bp -20 -13 -27 bp -27 -20 -22
+bassB = bp -20 -13 -27 bp -27 -20 -30 bp -30 -23 -25 bp -25 -18 -20 bp -20 -13 -29 bp -29 -22 -22 bp -22 -15 -27 bp -27 -20 -29
+bassC = bp -29 -22 -27 bp -27 -20 -30 bp -30 -23 -25 bp -25 -18 -20 bp -20 -13 -27 bp -27 -20 -22 bp -22 -15 -22 bp -22 -15 -29
+k = 0:1 _:1/2 vel 0.65 [0:1/2] _:1 0:1/2 _:1/2
+s = _:1 0:1 _:1 0:1
+h = [vel 0.4 [0:1/2] vel 0.7 [0:1/2]]*4
+
+melody: humanize 7 [_:16 vel 0.8 [melA] vel 0.86 [m5 m6 m3 m8 m1 m2 m7 m8] _:32
+  vel 0.9 [chorus] vel 0.94 [c1 c2 c3 c4 c5 c6 c7 14:4]
+  vel 0.65 [14:3/2 11:1/2 9:2 13:3 _:1] _:4 vel 0.4 [(2 6 9 16):4]]
+comp: humanize 17 [vel 0.4 [DM:4 Bm:4 GM:4 A:4] vel 0.7 [compA] vel 0.8 [compA]
+  vel 0.65 [compB] vel 0.85 [compC compC] dim 0.6 0.3 [GM:4 A:4 DM:4 DM:4]]
+harp: humanize 3 [vel 0.6 [rD rBm rG rA] vel 0.48 [harpA] vel 0.53 [harpA]
+  vel 0.38 [harpB] vel 0.5 [harpC harpC] dim 0.55 0.2 [rG rA rD rD]]
+bass: humanize 11 [_:16 vel 0.7 [bassA] vel 0.76 [bassA] vel 0.65 [bassB]
+  vel 0.8 [bassC bassC] vel 0.6 [-29:4 -27:4 -22:4] vel 0.35 [-22:4]]
+flute: _:80 vel 0.78 [vibrato 0.035 [fluteB]] _:80
+-- Bell answers phrase endings, rather than doubling every melody note.
+glock: _:8 vel 0.3 [[26 30 33 28]:1/2] _:6
+  [_:12 vel 0.3 [26:1 30:1 28:1 _:1]]*4 _:32
+  [_:12 vel 0.34 [33:3/2 30:1/2 28:1 _:1]]*4 _:12 vel 0.15 [26:4]
+pad: cresc 0.15 0.32 [DM:4 Bm:4 GM:4 A:4]
+  vel 0.3 [DM:4 Bm:4 GM:4 A:4 DM:4 Bm:4 Em:4 A:4]*2
+  vel 0.35 [Em:4 A:4 Fm:4 B:4 Em:4 Gm:4 DM:4 A:4]
+  vel 0.4 [GM:4 A:4 Fm:4 Bm:4 Em:4 A:4 DM:4 Ddom:4]*2
+  dim 0.3 0.08 [GM:4 A:4 DM:8]
+strings: _:48 cresc 0.25 0.4 [DM:4 Bm:4 GM:4 A:4 DM:4 Bm:4 Em:4 A:4] _:32
+  vel 0.45 [GM:4 A:4 Fm:4 Bm:4 Em:4 A:4 DM:4 Ddom:4]*2
+  dim 0.3 0.12 [GM:4 A:4 DM:8]
+kick: humanize 29 [_:16 vel 0.55 [k]*16 vel 0.4 [k]*8 vel 0.65 [k]*16 _:16]
+snare: humanize 31 [_:16 vel 0.5 [s]*16 vel 0.35 [s]*8 vel 0.6 [s]*16 _:16]
+hat: humanize 37 [_:16 vel 0.42 [h]*16 vel 0.3 [h]*8 vel 0.48 [h]*16 _:16]

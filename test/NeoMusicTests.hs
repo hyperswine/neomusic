@@ -13,7 +13,7 @@ import System.IO.Temp (withSystemTempFile)
 import System.IO (hClose)
 import NeoMusic.Audio
   ( Contour(..), Mix(..), Mod(..), Osc(..), Patch(..), Note(..), Timeline(..), Voice(..), Wave(..)
-  , adsr, basicPatch, cutoffHz, defaultMix, expandClassic, hall, hat, kick, modAt, noReverb, noiseSweep, note
+  , takeNumbers, adsr, basicPatch, cutoffHz, defaultMix, expandClassic, hall, hat, kick, modAt, noReverb, noiseSweep, note
   , Dither(..), defaultDither, pcmWavWith, tpdfNoise
   , pcmWav, pcmWavBits, percussive, pianoPatch, pluck, reeseBass, renderTimelineMix, sawPatch, sinePatch, snare
   , squarePatch, subBass, supersaw, validPatch, validVoice, Room(..), Reverb(..), writeTimelineMix )
@@ -38,7 +38,7 @@ voiceRender rate total = renderTimelineMix (Mix rate noReverb 0 0.8 0 False Noth
 
 -- | One note of a voice: start, Hz, seconds, velocity.
 voiceNote :: Voice -> Double -> Double -> Double -> Double -> Note
-voiceNote v t f d vel = Note t f d v vel 1 0 0 (Flat 0) (Flat 1)
+voiceNote v t f d vel = note t f d v vel 1 0 0
 
 -- | A recording's audio is read on first use; these tests read it before
 -- their temporary files go.
@@ -304,6 +304,19 @@ neoMusicGroup = Group "NeoMusic audio engine"
       let peaks = [peak played (round (t * 22050) + 500) | t <- [0, 0.5, 1, 1.5 :: Double]]
       annotateShow peaks
       assert (and (zipWith (\x y -> abs (x - y) < 0.01) peaks [0.1, 0.9, 0.6, 0.9]))
+      -- Adding/reordering another instrument at the same pitch cannot consume
+      -- this instrument's takes. Hard panning isolates the rendered evidence.
+      let a = [(at t 220 0.9) {notePart = Just "a", pan = -1} | t <- [0, 0.5, 1]]
+          b = [(at t 220 0.9) {notePart = Just "b", pan = 1} | t <- [0, 0.25, 0.5]]
+      let namedPerf = defaultPerformance {instruments = M.fromList [(name, defaultInstrument) | name <- ["a", "b"]]}
+      named <- evalEither (render namedPerf (Line "a" (n 0 ++ n 0) :||: Line "b" (n 0)))
+      map notePart (notes named) === [Just "a", Just "a", Just "b"]
+      takeNumbers (notes named) === [0, 1, 0]
+      takeNumbers (a ++ b) === [0, 1, 2, 0, 1, 2]
+      takeNumbers (reverse a ++ b) === [2, 1, 0, 0, 1, 2]
+      (alone, _) <- evalEither (voiceRender 22050 2 a)
+      (together, _) <- evalEither (voiceRender 22050 2 (b ++ a))
+      assert (VU.maximum (VU.zipWith (\x y -> abs (x-y)) alone together) < 1e-12)
       -- A note no recording covers is an error, not silence.
       assert (isLeft (voiceRender 22050 1 [at 0 1000 0.5]))
       -- A recorded room: a delta (with a quieter echo 100 samples later)

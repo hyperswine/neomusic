@@ -49,7 +49,8 @@ cliGroup = Group "neo-music command line"
       parseArgs ["midi", "a.neomusic", "-o", "a.mid"] === Right (Export "midi" "a.neomusic" "a.mid" [])
       parseArgs ["staff", "a.neomusic", "-o", "a.ly", "--pdf"] === Right (Export "staff" "a.neomusic" "a.ly" ["--pdf"])
       parseArgs ["sheet", "a.neomusic", "--marks"] === Right (SheetStdout "a.neomusic" ["--marks"])
-      parseArgs ["check", "a.neomusic"] === Right (Check "a.neomusic"))
+      parseArgs ["check", "a.neomusic"] === Right (Check "a.neomusic")
+      parseArgs ["analyze", "a.neomusic"] === Right (Analyze "a.neomusic"))
   , ("unknown commands show usage", unit $
       parseArgs ["bogus", "a.neomusic", "-o", "x"] === Left usage)
   , ("macOS prefers afplay", unit $

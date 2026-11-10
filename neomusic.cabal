@@ -20,6 +20,10 @@ extra-source-files:
     examples/neomusic/acoustic/*.py
     examples/neomusic/acoustic/*.json
     examples/neomusic/acoustic/README.md
+    examples/neomusic/bass/*.sfz
+    examples/neomusic/bass/*.py
+    examples/neomusic/bass/*.json
+    examples/neomusic/bass/README.md
     examples/neomusic/rock/*.sfz
     examples/neomusic/rock/*.py
     examples/neomusic/rock/*.json
@@ -64,7 +68,8 @@ library
   import: warnings, deps
   hs-source-dirs: src
   exposed-modules:
-        NeoMusic.Audio
+        NeoMusic.Analysis
+      , NeoMusic.Audio
       , NeoMusic.Cli
       , NeoMusic.Language
       , NeoMusic.Midi
@@ -89,7 +94,8 @@ test-suite neomusic-test
   main-is: Spec.hs
   hs-source-dirs: test
   other-modules:
-      CliTests
+      AnalysisTests
+    , CliTests
     , GoldenTests
     , NeoMusicScoreTests
     , NeoMusicTests

@@ -15,6 +15,7 @@ module NeoMusic.Audio
   , Note(..), Timeline(..), Contour(..), ClockSegment(..), note, contourAt, contourBounds
     -- * Mixing and export
   , Reverb(..), Mix(..), noReverb, hall, defaultMix, validMix
+  , takeNumbers, noteTail
   , renderTimelineMix, renderTimelinePremaster, writeTimelineMix, writeTimelineMixWith, writeTimelineMixEncoded
   , pcmWav, pcmWavBits, pcmWavWith, pcmWavStream
   , Dither (..), defaultDither, tpdfNoise, exportAs, exportAsWith, exportStream, exportStreamWith
@@ -278,12 +279,14 @@ validClock segments@(first:_) =
 data Note = Note
   { start :: Double, hz :: Double, duration :: Double, sound :: Voice
   , velocity :: Double, gain :: Double, pan :: Double, send :: Double
-  , pitchMod :: Contour, loudness :: Contour }
+  , pitchMod :: Contour, loudness :: Contour
+  , notePart :: Maybe String -- ^ Stable source instrument; Nothing is the anonymous timeline lane.
+  }
   deriving (Eq, Show)
 
 -- | A note that doesn't vary.
 note :: Double -> Double -> Double -> Voice -> Double -> Double -> Double -> Double -> Note
-note t f d p v g pn s = Note t f d p v g pn s (Flat 0) (Flat 1)
+note t f d p v g pn s = Note t f d p v g pn s (Flat 0) (Flat 1) Nothing
 
 contourAt :: Contour -> Double -> Double
 contourAt c u = case c of
@@ -813,13 +816,14 @@ renderNote fr seed takeNumber v = case sound v of
   Classic p -> renderSynth fr seed v p
   voice -> renderVoice fr seed takeNumber v voice
 
--- | Each note's take: how many notes at its pitch (to the nearest key) began
--- before it, so repeated notes rotate through a recording's takes.
+-- | Each instrument and pitch has its own take sequence, ordered by onset
+-- (input order breaks ties). Unlabelled timeline notes share an anonymous lane.
+-- Mix settings and instrument order never identify a lane.
 takeNumbers :: [Note] -> [Int]
 takeNumbers ns = map snd (sortOn fst (snd (foldl count (M.empty, []) (sortOn (start . snd) (zip [0 :: Int ..] ns)))))
   where
     count (seen, acc) (i, v) =
-      let key = round (12 * logBase 2 (hz v / 440)) :: Int
+      let key = (notePart v, round (12 * logBase 2 (noteOnFrequency v / 440)) :: Int)
           k = M.findWithDefault 0 key seen
       in (M.insert key (k + 1) seen, (i, k) : acc)
 

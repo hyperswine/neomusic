@@ -578,7 +578,7 @@ render performance score = do
   -- varying parts reach the engine's per-sample path.
   ns <- sequence [ (\pitchMod -> A.Note (seconds (onset e + lag ev)) hz
                (seconds (onset e + lag ev + dur ev * gate ev) - seconds (onset e + lag ev))
-               (timbre i) (vel ev) (gain i) (pan i) (send i) (musical pitchMod) loud)
+               (timbre i) (vel ev) (gain i) (pan i) (send i) (musical pitchMod) loud (Just (instrument e)))
                  <$> pitchContour octavesPerStep soundingBeats varyingPitch
            | e <- es, let ev = event e, let i = instruments performance M.! instrument e, step <- pitches ev
            , let octavesPerStep = logBase 2 (ratio (tuning i))

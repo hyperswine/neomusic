@@ -57,6 +57,7 @@ jobs:
           python3 scripts/test_fetch_samples.py
           python3 examples/neomusic/acoustic/test_prepare.py
           python3 examples/neomusic/rock/test_prepare.py
+          python3 examples/neomusic/bass/test_prepare.py
 
       - name: Build and check pieces
         run: |

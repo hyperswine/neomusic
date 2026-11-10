@@ -36,6 +36,7 @@ cabal build all
 cabal test
 cabal run neo-music -- check examples/neomusic/twinkle.neomusic
 cabal run neo-music -- play examples/neomusic/twinkle.neomusic    # listen now
+cabal run neo-music -- analyze examples/neomusic/twinkle.neomusic # peaks, gain, active notes, LUFS
 cabal run neo-music -- render examples/neomusic/twinkle.neomusic -o twinkle.flac
 ```
 
@@ -55,7 +56,8 @@ on the path; sheet music needs LilyPond.
 
 Recorded instruments and rooms are kept outside this repository. One script
 fetches everything the example scores use and checks each download and file
-against the SHA-256 values in `examples/neomusic/samples.lock.json`
+against pinned SHA-256 manifests (`examples/neomusic/samples.lock.json`
+and the individual libraries' source manifests)
 (Python 3 standard library; the acoustic and rock steps also need FFmpeg, and
 rock needs bsdtar or 7z):
 
@@ -65,14 +67,15 @@ export NEOMUSIC_SAMPLES=~/neomusic-samples
 cabal run neo-music -- check examples/neomusic/orchestral-recorded.neomusic
 ```
 
-`--only vsco|rooms|acoustic|rock` fetches one library: VSCO 2 Community Edition
+`--only vsco|rooms|acoustic|rock|bass` fetches one library: VSCO 2 Community Edition
 (CC0; the 2,358 files the maps use are extracted), the OpenAIR Jack Lyons
 Concert Hall impulse response (CC BY 4.0, made stereo by
 `examples/neomusic/rooms/make-room.py`), Salamander piano plus Meta guitars
 (via the [acoustic setup guide](examples/neomusic/acoustic/README.md)'s
 `prepare.py`), and Big Rusty Drums plus the FreePats direct electric guitar
 (both CC0, via the [kit and guitar guide](examples/neomusic/rock/README.md)'s
-`prepare.py`). `--archive-dir` keeps downloads in a reusable cache. A score that
+`prepare.py`), plus [Fashionbass](examples/neomusic/bass/README.md)
+(CC0; 285 clean direct-bass recordings with five velocity layers and three takes). `--archive-dir` keeps downloads in a reusable cache. A score that
 names a missing recording fails with a message pointing here. Offline tests:
 `python3 scripts/test_fetch_samples.py`. See also
 [the samples note](docs/2026-10-14-NEOMUSIC-SAMPLES.md) and
@@ -91,7 +94,21 @@ is a downtempo piece where a blooming pad, a sub bass and a melody halo
 support Salamander piano and VSCO 2 CE strings; [its note](docs/2026-10-30-UNDERTOW.md)
 records the blending techniques and their measured depths.
 
+Listen to [Canopy Lights](examples/neomusic/audio/canopy-lights.mp3), the original
+pastoral waltz, and [Canopy Lights II: Afterglow](examples/neomusic/audio/canopy-lights-v2.mp3),
+a syncopated 4/4 arrangement with jazz colours, a J-pop chorus and recorded
+electric bass. The owner accepted version two on 2026-11-10 as passing the
+acceptance criteria and being among NeoMusic's better-sounding tracks currently. The [November 10 note](docs/2026-11-10-CANOPY-LIGHTS-II.md) covers the
+arrangement, mix analysis and independent instrument sample takes.
+
 ## Acceptance
+
+- **Canopy Lights II: Afterglow (2026-11-10), passed.** The owner confirms
+  that version two passes the acceptance criteria and considers it among
+  NeoMusic's better-sounding tracks currently. This is an owner listening
+  verdict for the syncopated, jazz-atmospheric J-pop arrangement; it does
+  not imply a separate acceptance verdict for the original version.
+  [Arrangement and validation](docs/2026-11-10-CANOPY-LIGHTS-II.md).
 
 - **v0.2.0.0 - Undertow (2026-10-30), passed.** A full piece in which every
   synthetic voice sits inside the mix instead of on it - slow envelopes,
