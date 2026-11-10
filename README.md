@@ -101,7 +101,16 @@ electric bass. The owner accepted version two on 2026-11-10 as passing the
 acceptance criteria and being among NeoMusic's better-sounding tracks currently. The [November 10 note](docs/2026-11-10-CANOPY-LIGHTS-II.md) covers the
 arrangement, mix analysis and independent instrument sample takes.
 
+[Canopy Lights III · Where the Path Opens](examples/neomusic/audio/canopy-lights-v3.mp3)
+opens on fingerpicked nylon guitar. A solo violin carries the theme, the electric
+bass takes a four-bar solo, and bowed and synth strings swell together into the
+final refrain in E major. [Score](examples/neomusic/canopy-lights-v3.neomusic).
+
 ## Acceptance
+
+- **Canopy Lights III · Where the Path Opens (2026-11-11), passed.** The owner
+  confirmed that the track passes the acceptance criteria and designated it
+  as NeoMusic’s canonical example of sophisticated arrangement.
 
 - **Canopy Lights II: Afterglow (2026-11-10), passed.** The owner confirms
   that version two passes the acceptance criteria and considers it among

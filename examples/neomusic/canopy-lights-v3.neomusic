@@ -1,0 +1,121 @@
+-- Canopy Lights III — Where the Path Opens. D major, 4/4, 116 BPM.
+-- 1–4 trailhead | 5–12 violin theme | 13–16 bass solo | 17–20 ascent
+-- 21–28 open sky | 29–32 whole-tone lift into E | 33–36 landing.
+tempo 116
+tuning 12 at C4
+key D
+meter 4
+sound bow = gain ((0.62 + 0.38 * velocity) * adsr 0.035 0 1 0.18) sampled "vsco/solo-violin.sfz"
+sound gut = gain ((0.5 + 0.5 * velocity) * adsr 0.002 0 1 0.35) sampled "acoustic/meta-nylon-finger.sfz"
+sound low = gain ((0.55 + 0.45 * velocity) * adsr 0.003 0 1 0.11) lowpass (hz 3400) 0.1 sampled "bass/fashionbass.sfz"
+sound felt = gain ((0.55 + 0.45 * velocity) * adsr 0.002 0 1 0.55) sampled "acoustic/salamander.sfz"
+sound silk from basic
+  osc saw unison 3 detune 9
+  osc triangle gain 0.65
+  amp velocity * adsr 0.52 1.5 0.72 0.95
+  cutoff filter 680 0.25 (lfo sine 0.14) 0.85 0.6
+  resonance 0.06 highpass 140 width 0.72
+sound section = gain (velocity * adsr 0.09 0 1 0.5) sampled "vsco/strings.sfz" + gain 0.065 silk
+reverb space "rooms/jack-lyons/jack-lyons-lp2-stereo.wav" wet 0.32 predelay 0
+master rate 44100 bits 24 peak 0.8 tail 4
+instrument violin = bow gain 3.2 pan 0.09 send 0.38
+instrument guitar = gut gain 2.6 pan -0.31 send 0.32
+instrument bass = low gain 1.7 send 0.08
+instrument keys = felt gain 0.83 pan 0.24 send 0.35
+instrument strings = section gain 1.05 pan -0.04 send 0.49
+sound kickS = sampled "rock/kick.sfz"
+instrument kick = kickS gain 1.35 send 0.09 pitch 36
+sound stickS = sampled "rock/sidestick.sfz"
+instrument stick = stickS gain 1.7 pan 0.14 send 0.18 pitch 37
+sound hatS = sampled "rock/hat-closed.sfz"
+instrument hat = hatS gain 0.43 pan -0.2 send 0.14 pitch 42
+
+-- The head leaves beat one open. Its A–B–D pickup recurs at three heights.
+head = _:1/2 9:3/4 11:1/4 14:3/2 18:1
+fall = 16:3/4 14:1/4 13:1/2 11:3/2 _:1
+reach = 9:1/2 11:1/2 14:1/2 19:3/2 18:1
+turn = 16:3/2 13:1/2 _:1/2 9:1/2 11:1
+answer = _:1/2 14:1 13:1/2 9:3/2 6:1/2
+curl = 11:3/4 14:1/4 18:3/2 16:1/2 14:1
+cad = 13:1/2 11:1/2 9:3/2 _:1/2 6:1
+air = 9:5/2 _:3/2
+sky = _:1/2 14:1/2 18:1/2 21:2 19:1/2
+wide = 18:3/2 16:1/2 13:1 16:1
+crest = 18:1/2 21:1/2 23:3/2 21:1/2 18:1
+sigh = 16:2 14:1/2 13:1/2 11:1
+flight = 14:1 18:1/2 21:1 23:1/2 26:1
+returning = 25:3/2 21:1/2 18:1 16:1
+home = 14:5/2 11:1/2 9:1
+violin: humanize 7 [_:12 vel 0.54 [9:2 _:1 6:1]
+  vel 0.76 [head fall reach turn answer curl cad air]
+  _:8 vel 0.55 [6:3 _:1 9:2 11:2]
+  cresc 0.58 0.85 [9:2 11:1 13:1 14:2 16:2 18:3/2 19:1/2 21:2 16:3 _:1]
+  vel 0.85 [sky wide crest sigh flight returning home turn]
+  vel 0.89 [up 2 [sky wide crest home]]
+  dim 0.72 0.45 [up 2 [head] 18:2 16:2 11:2 8:2 4:4]]
+
+-- Guitar alternates a bass-side pluck, inner thirds and upper offbeats.
+pick #a #b #c #d = [a:3/4 b:1/4 _:1/2 c:1/2 d:3/4 b:1/4 c:1]
+chop c = gate 0.68 [_:1/2 c:3/4 _:3/4 c:1 _:1/2 c:1/2]
+-- Bass alternates held roots with syncopated approaches and octave answers.
+walk #r #f #o #n = [r:3/2 _:1/4 f:1/4 o:3/4 f:1/4 n:1]
+push #r #f #o #n = [r:3/4 _:1/4 f:1/2 o:1 _:1/2 f:1/2 n:1/2]
+hD = (-3 2 6 13)
+gD = pick -3 2 6 13
+hG = (-1 2 6 9)
+gG = pick -10 2 6 9
+hB = (-3 2 6 13)
+gB = pick -6 2 6 13
+hA = (1 4 7 11)
+gA = pick -8 4 7 11
+hF = (-3 1 4 8)
+gF = pick -11 1 4 8
+hE = (-1 2 7 11)
+gE = pick -1 2 7 11
+hC = (0 4 7 11)
+gC = pick -5 4 7 11
+hH = (-3 3 6 13)
+gH = pick -6 3 6 13
+
+guitar: humanize 31 [
+  vel 0.53 [gD gG gB gA]
+  vel 0.72 [gD gB gG gA gF gB gE gA]
+  vel 0.48 [gB gG gD gA]
+  vel 0.66 [gE gF gG gA]
+  vel 0.8 [chop hG chop hA chop hF chop hB chop hE chop hA chop hD chop hH]
+  vel 0.86 [up 2 [chop hG] up 2 [chop hA] up 2 [chop hB] up 2 [chop hD]]
+  vel 0.53 [up 2 [gG] up 2 [gA] up 2 [gD] up 2 [gD]] ]
+
+strings: humanize 19 [
+  vel 0.53 [_:4 _:4 hB:4 hA:4]
+  vel 0.72 [hD:4 hB:4 hG:4 hA:4 hF:4 hB:4 hE:4 hA:4]
+  vel 0.48 [hB:4 hG:4 hD:4 hA:4]
+  vel 0.66 [hE:4 hF:4 hG:4 hA:4]
+  vel 0.8 [hG:4 hA:4 hF:4 hB:4 hE:4 hA:4 hD:4 hH:4]
+  vel 0.86 [up 2 [hG:4] up 2 [hA:4] up 2 [hB:4] up 2 [hD:4]]
+  vel 0.53 [up 2 [hG:4] up 2 [hA:4] up 2 [hD:4] up 2 [hD:4]] ]
+
+keys: humanize 23 [
+  vel 0.53 [_:4 vel 0.55 [_:2 21:1 18:1] _:4 vel 0.55 [_:2 23:1 19:1]]
+  vel 0.72 [_:4 vel 0.55 [_:2 25:1 18:1] _:4 vel 0.55 [_:2 23:1 19:1] _:4 _:4 _:4 vel 0.55 [_:2 23:1 19:1]]
+  vel 0.48 [_:4 _:4 _:4 vel 0.55 [_:2 23:1 19:1]]
+  vel 0.66 [_:4 _:4 _:4 vel 0.55 [_:2 23:1 19:1]]
+  vel 0.8 [hG:4 _:4 _:4 vel 0.55 [_:2 25:1 18:1] hE:4 _:4 _:4 vel 0.55 [_:2 25:1 18:1]]
+  vel 0.86 [up 2 [hG:4] _:4 _:4 up 2 [vel 0.55 [_:2 25:1 18:1]]]
+  vel 0.53 [_:4 up 2 [vel 0.55 [_:2 23:1 19:1]] up 2 [hD:4] _:4] ]
+
+bass: humanize 11 [
+  vel 0.53 [_:4 _:4 walk -25 -18 -13 -28 push -27 -20 -15 -23]
+  vel 0.72 [walk -22 -15 -10 -26 push -25 -18 -13 -30 walk -29 -22 -17 -28 push -27 -20 -15 -31 walk -30 -23 -18 -26 push -25 -18 -13 -21 walk -20 -13 -8 -28 push -27 -20 -15 -26]
+  vel 0.83 [-13:3/4 -11:1/4 -10:1/2 -6:1 -8:1/2 -10:1 -17:1 -10:1/2 -6:1/2 -5:3/2 -6:1/2 -10:3/2 -15:1/2 -13:3/4 -10:1/4 -8:1 -15:1/2 -11:1/2 -8:3/2 -11:1/2 -15:1]
+  vel 0.66 [walk -20 -13 -8 -31 push -30 -23 -18 -30 walk -29 -22 -17 -28 push -27 -20 -15 -30]
+  vel 0.8 [walk -29 -22 -17 -28 push -27 -20 -15 -31 walk -30 -23 -18 -26 push -25 -18 -13 -21 walk -20 -13 -8 -28 push -27 -20 -15 -23 walk -22 -15 -10 -26 push -25 -18 -13 -28]
+  vel 0.86 [walk -27 -20 -15 -26 push -25 -18 -13 -24 walk -23 -16 -11 -21 push -20 -13 -8 -28]
+  vel 0.53 [walk -27 -20 -15 -26 push -25 -18 -13 -21 -20:4 -20:4] ]
+
+pulse = 0:1 _:1/2 0:1/2 _:1 0:1/2 _:1/2
+back = _:1 0:1 _:1 0:1
+ticks = [vel 0.5 [0:1/2] 0:1/2]*4
+kick: humanize 37 [_:16 vel 0.52 [pulse]*8 _:16 cresc 0.38 0.64 [[pulse]*4] vel 0.68 [pulse]*12 _:16]
+stick: humanize 41 [_:16 vel 0.5 [back]*8 _:16 vel 0.45 [back]*4 vel 0.65 [back]*12 _:16]
+hat: humanize 43 [_:16 vel 0.43 [ticks]*8 _:16 cresc 0.3 0.53 [[ticks]*4] vel 0.55 [ticks]*12 _:16]
