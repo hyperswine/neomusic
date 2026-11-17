@@ -1,5 +1,5 @@
 -- Terra II — Front Line. B minor, 4/4, 124 BPM, 60 bars, made to loop.
--- 1–8 signal (arp and pumping pad, sub enters) | 9–16 engine (bassline, kick, piano stabs)
+-- 1–8 signal (gong, low strings and sub swelling under the arp; timpani roll; the hook foretold on glockenspiel) | 9–16 engine (bassline, kick, piano stabs)
 -- 17–24 theme (violin over steel guitar and strings) | 25–28 build (Em–G–A–F#7, snare roll, riser)
 -- 29–36 front (VI–VII–v–i, everything) | 37–44 lift (the same a whole tone up, C# minor)
 -- 45–52 clearing (no drums: piano, nylon guitar, strings, violin) | 53–60 return (thins back to bar 1)
@@ -45,6 +45,17 @@ sound steelS = gain ((0.5 + 0.5 * velocity) * adsr 0.002 0 1 0.3) sampled "acous
 sound gutS = gain ((0.5 + 0.5 * velocity) * adsr 0.002 0 1 0.4) sampled "acoustic/meta-nylon-finger.sfz"
 sound felt = gain ((0.55 + 0.45 * velocity) * adsr 0.002 0 1 0.5) sampled "acoustic/salamander.sfz"
 sound section = gain (velocity * adsr 0.12 0 1 0.6) sampled "vsco/strings.sfz"
+-- The low strings, slow to speak: cellos on the octave and fifth, basses on the root
+-- (VSCO's cellos stop at D2).
+sound lowS = gain (velocity * adsr 0.35 0 1 0.9) sampled "vsco/cellos.sfz"
+sound contraS = gain (velocity * adsr 0.35 0 1 0.9) sampled "vsco/bass.sfz"
+-- Spiccato cellos: the syncopated ostinato.
+sound spicS = gain ((0.45 + 0.55 * velocity) * adsr 0.002 0 1 0.12) sampled "vsco/cello-spic.sfz"
+sound hornS = gain ((0.5 + 0.5 * velocity) * adsr 0.04 0 1 0.3) sampled "vsco/horn.sfz"
+sound trumpetS = gain ((0.5 + 0.5 * velocity) * adsr 0.02 0 1 0.25) sampled "vsco/trumpet.sfz"
+sound timpS = sampled "vsco/timpani-roll.sfz"
+sound gongS = gain (adsr 0.001 0 1 7) sampled "vsco/gong.sfz"
+sound glockS = gain (adsr 0.001 0 1 1.5) sampled "vsco/glockenspiel.sfz"
 
 -- ---- the kit --------------------------------------------------------------------------------
 sound kickS = gain (adsr 0.001 0 1 0.12) sampled "rock/kick.sfz"
@@ -58,17 +69,25 @@ master rate 44100 bits 16 peak 0.85 tail 1
 
 instrument bass = growl gain 0.62 send 0.05
 instrument sub = deep gain 0.3
-instrument arp = spark gain 0.27 pan 0.22 send 0.42
+instrument arp = spark gain 0.34 pan 0.22 send 0.42
 instrument pad = wall gain 0.17 send 0.45
 instrument riser = rise gain 0.1 pan -0.1 send 0.5
-instrument violin = bow gain 3.0 pan 0.08 send 0.36
+instrument violin = bow gain 3.5 pan 0.08 send 0.36
 instrument guitar = steelS gain 2.1 pan -0.34 send 0.3
 instrument nylon = gutS gain 2.6 pan -0.28 send 0.36
 instrument piano = felt gain 0.8 pan 0.26 send 0.34
 instrument strings = section gain 1.0 pan -0.05 send 0.5
+instrument low = lowS gain 1.25 pan -0.08 send 0.42
+instrument contra = contraS gain 1.3 pan 0.04 send 0.35
+instrument spic = spicS gain 1.5 pan -0.18 send 0.3
+instrument horn = hornS gain 1.4 pan -0.14 send 0.45
+instrument trumpet = trumpetS gain 1.2 pan 0.16 send 0.4
+instrument timp = timpS gain 1.3 send 0.4
+instrument gong = gongS gain 0.9 send 0.6 pitch 48
+instrument glock = glockS gain 0.55 pan 0.3 send 0.5
 instrument kick = kickS gain 1.4 send 0.06 pitch 36
 instrument snare = snareS gain 0.85 pan 0.04 send 0.22 pitch 38
-instrument hat = hatS gain 0.52 pan -0.22 send 0.1 pitch 42
+instrument hat = hatS gain 0.62 pan -0.22 send 0.1 pitch 42
 instrument open = openS gain 0.38 pan 0.24 send 0.14 pitch 46
 instrument crash = crashS gain 0.45 pan 0.3 send 0.3 pitch 49
 
@@ -85,6 +104,25 @@ pFm = (-6 -3 1 4)
 verse = pBm:4 pG:4 pD:4 pA:4
 build = pEm:4 pG:4 pA:4 pF7:4
 front = pG:4 pA:4 pFm:4 pBm:4
+
+-- The low strings' chords: root, octave and fifth.
+lBm = (-13 -6)
+lG = (-17 -10)
+lD = (-10 -3)
+lA = (-15 -8)
+lEm = (-20 -13)
+lF = (-18 -11)
+lowVerse = lBm:4 lG:4 lD:4 lA:4
+lowBuild = lEm:4 lG:4 lA:4 lF:4
+lowFront = lG:4 lA:4 lF:4 lBm:4
+rVerse = -25:4 -29:4 -22:4 -27:4
+rBuild = -32:4 -29:4 -27:4 -30:4
+rFront = -29:4 -27:4 -30:4 -25:4
+-- The spiccato cellos: three, three, two, twice a bar, root and fifth.
+tres #r #f = [r:3/4 r:3/4 f:1/2 r:3/4 r:3/4 f:1/2]
+oVerse = tres -13 -6 tres -17 -10 tres -10 -3 tres -15 -8
+oBuild = tres -20 -13 tres -17 -10 tres -15 -8 tres -18 -11
+oFront = tres -17 -10 tres -15 -8 tres -18 -11 tres -13 -6
 
 -- The bass: sixteenths, the root and its octave answering off the beat.
 groove #r #o = [r:1/4 _:1/4 r:1/4 r:1/4 _:1/4 o:1/4 r:1/4 _:1/4 r:1/4 _:1/4 r:1/4 r:1/4 o:1/4 _:1/4 r:1/4 o:1/4]
@@ -117,35 +155,43 @@ kFront = pick -17 -1 2 7 pick -15 1 4 9 pick -18 -3 1 6 pick -13 2 6 11
 chop c = gate 0.5 [_:1/2 c:1/2 _:1/2 c:1/4 c:1/4 _:1/2 c:1/2 _:1/2 c:1/2]
 cFront = chop pG chop pA chop pFm chop pBm
 
--- ---- the violin -----------------------------------------------------------------------------
--- The theme over the verse: it starts off the beat and lands on F#.
-t1 = _:1/2 18:1 16:1/2 14:1 18:1
-t2 = 19:3/2 18:1/2 14:2
-t3 = _:1/2 14:1/2 16:1/2 18:1/2 21:3/2 18:1/2
-t4 = 16:3 _:1
-t5 = _:1/2 18:1 21:1/2 23:1 21:1
-t6 = 19:1 18:1/2 19:1/2 23:2
-t7 = 21:3/2 18:1/2 16:1 14:1
-t8 = 13:2 16:1 13:1
--- The build: rising on each chord, the last bar hanging on the leading tone.
-b1 = 11:1 14:1 19:3/2 18:1/2
-b2 = 18:1 14:1 11:2
-b3 = 13:1 16:1 21:3/2 19:1/2
-b4 = 18:2 22:2
--- The front: the high answer to the theme.
-f1 = 26:2 23:1 21:1
-f2 = 21:3/2 23:1/2 25:2
-f3 = 25:1 23:1 21:1 18:1
-f4 = 23:4
-f5 = 26:1 28:1 30:2
-f6 = 28:2 25:2
-f7 = 25:1 26:1 28:2
-f8 = 26:2 23:2
+-- ---- the melody --------------------------------------------------------------------------
+-- The theme over the verse: a leaping arpeggio to B5, a dotted turn, the major seventh
+-- (G#) over A, then the answer an octave higher.
+t1 = _:1/2 11:1/2 14:1/2 18:1/2 23:3/2 21:1/2
+t2 = 19:3/4 18:1/4 19:1/2 23:1/2 18:2
+t3 = _:1/2 18:1/4 19:1/4 21:1/2 26:1 25:1/2 21:1/2 18:1/2
+t4 = 16:3/2 13:1/2 16:1/2 20:3/2
+t5 = _:1/2 23:1/2 25:1/2 26:1/2 30:3/2 28:1/2
+t6 = 26:3/4 25:1/4 23:1/2 26:1/2 30:1 28:1/2 26:1/2
+t7 = 25:1 26:1/2 23:1/2 _:1/4 21:1/4 23:1/2 25:1
+t8 = 25:2 23:1/2 25:1/2 26:1
+-- The build: each bar a step higher, ending on the leading tone's arpeggio over F#7.
+b1 = 19:3/4 18:1/4 16:1/2 19:1/2 23:2
+b2 = 26:3/4 25:1/4 23:1/2 26:1/2 30:2
+b3 = 28:1/2 26:1/2 25:1/2 26:1/2 28:3/2 25:1/2
+b4 = 22:1 25:1 28:1 30:1
+-- The hook: syncopated, the long notes landing between beats; the front's tune.
+f1 = 26:3/2 23:1/2 _:1/2 26:1/2 28:1/2 30:1/2
+f2 = 28:3/4 26:1/4 25:1 21:1/2 25:3/2
+f3 = 25:1/2 26:1/2 28:1 25:1/2 21:1/2 18:1
+f4 = 23:3 _:1/2 18:1/2
+f5 = 19:1/2 23:1/2 26:1 30:3/2 28:1/2
+f6 = 28:3/4 30:1/4 28:1/2 25:1/2 28:2
+f7 = 30:1 28:1/2 25:1/2 26:1 25:1
+f8 = 26:4
 -- The clearing: long notes under the piano.
 c1 = 14:4
 c2 = 11:3 14:1
 c3 = 18:4
 c4 = 16:2 13:2
+-- The glockenspiel's foretaste of the hook in the opening, an octave up.
+fore = 38:3/2 35:1/2 _:1/2 38:1/2 40:1/2 42:1/2 40:3/4 38:1/4 37:1 33:1/2 37:3/2 37:1/2 38:1/2 40:1 37:1/2 33:1/2 30:1 35:3 _:1/2 30:1/2
+-- Brass: the horns double the hook an octave down in the front; in the lift the
+-- trumpets take it an octave down and the horns two (both a whole tone up).
+hornFront = 14:3/2 11:1/2 _:1/2 14:1/2 16:1/2 18:1/2 16:3/4 14:1/4 13:1 9:1/2 13:3/2 13:1/2 14:1/2 16:1 13:1/2 9:1/2 6:1 11:3 _:1/2 6:1/2 7:1/2 11:1/2 14:1 18:3/2 16:1/2 16:3/4 18:1/4 16:1/2 13:1/2 16:2 18:1 16:1/2 13:1/2 14:1 13:1 14:4
+hornLift = 4:3/2 1:1/2 _:1/2 4:1/2 6:1/2 8:1/2 6:3/4 4:1/4 3:1 -1:1/2 3:3/2 3:1/2 4:1/2 6:1 3:1/2 -1:1/2 -4:1 1:3 _:1/2 -4:1/2 -3:1/2 1:1/2 4:1 8:3/2 6:1/2 6:3/4 8:1/4 6:1/2 3:1/2 6:2 8:1 6:1/2 3:1/2 4:1 3:1 4:4
+trumpetLift = 16:3/2 13:1/2 _:1/2 16:1/2 18:1/2 20:1/2 18:3/4 16:1/4 15:1 11:1/2 15:3/2 15:1/2 16:1/2 18:1 15:1/2 11:1/2 8:1 13:3 _:1/2 8:1/2 9:1/2 13:1/2 16:1 20:3/2 18:1/2 18:3/4 20:1/4 18:1/2 15:1/2 18:2 20:1 18:1/2 15:1/2 16:1 15:1 16:4
 
 violin: humanize 7 [
   _:64
@@ -194,15 +240,16 @@ bass: humanize 11 [
   dim 0.7 0.5 [groove -25 -13 groove -29 -17] _:8 ]
 
 sub: humanize 5 [
-  _:96
+  cresc 0.3 0.55 [-25:4 -29:4 -22:4 -27:4 -25:4 -29:4 -22:4 -27:4]
+  _:64
   _:16
   vel 0.8 [-29:4 -27:4 -30:4 -25:4 -29:4 -27:4 -30:4 -25:4]
   vel 0.8 [up 2 [-29:4 -27:4 -30:4 -25:4 -29:4 -27:4 -30:4 -25:4]]
   vel 0.65 [-25:4 -29:4 -22:4 -27:4 -25:4 -29:4 -22:4 -27:4]
-  _:32 ]
+  _:16 cresc 0.25 0.3 [-25:4 -29:4 -22:4 -27:4] ]
 
 piano: humanize 23 [
-  _:32
+  vel 0.42 [(-25 -13 14):4 (-29 -17 11):4 (-22 -10 9):4 (-27 -15 13):4 (-25 -13 18):4 (-29 -17 19):4 (-22 -10 21):4 (-27 -15 16):4]
   vel 0.62 [sVerse sVerse]
   vel 0.5 [_:16 sVerse]
   vel 0.55 [_:16]
@@ -233,6 +280,54 @@ strings: humanize 19 [
   vel 0.74 [up 14 [front front]]
   vel 0.6 [verse verse]
   _:32 ]
+
+low: humanize 29 [
+  cresc 0.3 0.75 [lowVerse lowVerse]
+  vel 0.5 [lowVerse lowVerse]
+  vel 0.55 [lowVerse lowVerse]
+  cresc 0.6 0.88 [lowBuild]
+  vel 0.85 [lowFront lowFront]
+  vel 0.88 [up 2 [lowFront lowFront]]
+  vel 0.62 [lowVerse lowVerse]
+  _:16 cresc 0.32 0.36 [lowVerse] ]
+
+contra: humanize 3 [
+  cresc 0.3 0.75 [rVerse rVerse]
+  vel 0.5 [rVerse rVerse]
+  vel 0.55 [rVerse rVerse]
+  cresc 0.6 0.88 [rBuild]
+  vel 0.85 [rFront rFront]
+  vel 0.88 [up 2 [rFront rFront]]
+  vel 0.62 [rVerse rVerse]
+  _:16 cresc 0.32 0.36 [rVerse] ]
+
+spic: humanize 59 [
+  _:32
+  vel 0.55 [oVerse oVerse]
+  vel 0.6 [oVerse oVerse]
+  cresc 0.62 0.85 [oBuild]
+  vel 0.82 [oFront oFront]
+  vel 0.84 [up 2 [oFront oFront]]
+  _:32
+  vel 0.55 [oVerse]
+  _:16 ]
+
+horn: humanize 61 [
+  _:80
+  vel 0.5 [(2 6):4 (-1 2):4 (2 6):4 (1 4):4]
+  cresc 0.55 0.8 [(-1 2):4 (-1 2):4 (1 4):4 (-2 1):4]
+  vel 0.86 [hornFront]
+  vel 0.9 [hornLift]
+  vel 0.45 [(2 6):8 (1 4):8 (2 6):8 (1 4):8]
+  _:32 ]
+
+trumpet: humanize 67 [_:144 vel 0.84 [trumpetLift] _:64]
+
+timp: [_:16 cresc 0.2 0.8 [-13:4 -17:4 -22:4 -15:4] _:64 cresc 0.4 0.95 [-20:4 -17:4 -15:4 -18:4] _:128]
+
+gong: [vel 0.5 [0:16] _:96 vel 0.8 [0:32] _:32 vel 0.45 [0:32] _:32]
+
+glock: humanize 71 [_:16 vel 0.42 [fore] _:208]
 
 -- ---- drums ----------------------------------------------------------------------------------
 four = [0:1]*4

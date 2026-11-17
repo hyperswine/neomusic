@@ -96,3 +96,50 @@ bass in the last two bars, the last second and the first second of the loop are 
 
 Nobody has listened to it. Everything above is measured, and the arrangement choices are mine.
 Like the earlier pieces, it should be judged by ear before Terra II switches to it.
+
+## Second version, 2026-11-18: a JRPG melody, a deeper opening, syncopation and brass
+
+The owner asked for a more interesting core melody, in the manner of a JRPG theme; a deeper and
+richer opening; syncopated elements; and something bolder and more filling.
+
+**Melody.** All three violin lines are new.
+- *Theme (bars 17–24):* a leaping arpeggio from B4 to B5 off the beat, a dotted turn, then the
+  major seventh (G#5) held across the bar over A. The answer repeats the shape an octave higher
+  to F#6.
+- *Build (25–28):* a step higher each bar, ending on the arpeggio of F#7 (A#–C#–E–F#) into the
+  front.
+- *Hook (29–36):* syncopated, with its long notes landing between beats: D6 held, a B, then D–E–F#
+  rising into a held C#6, falling through the tonic's fifth to B5. It is stated twice with a
+  higher second half, then a whole tone up in the lift.
+- *Opening:* the glockenspiel plays the first half of the hook, an octave up, in bars 5–8, so the
+  tune is heard before it arrives.
+
+**Opening (bars 1–8).** A gong under bar 1; cellos (octave and fifth) and basses (root) swelling
+from the first beat; the sub as a drone; low piano octaves with a high note on each chord; a
+timpani roll rising through bars 5–8. VSCO's cellos have no samples below D2, so the roots are
+the basses'. Bars 1–8 used to start empty below 250 Hz. They now carry bass and sub at the
+level of the mids from the first second.
+
+**Syncopation.** Spiccato cellos play a 3–3–2 figure (dotted eighth, dotted eighth, eighth,
+twice a bar) on root and fifth from the engine through the lift. It sits against the bass's
+sixteenths and the kick on every beat.
+
+**Bold and filling.** Horns hold chords under the second half of the theme and swell through
+the build. In the front they double the hook an octave down. In the lift, trumpets take it an
+octave down and the horns two octaves down, both a whole tone up: a fanfare under the violin.
+The low strings play through the build and the front.
+
+Measured after the change (the lead, arp and hats were raised after the first render because
+the new mid-range layers had pushed the treble to 10 dB under the mids):
+
+| | LUFS | <90 Hz | 90–250 | 250–2k | 2k–8k |
+|---|---:|---:|---:|---:|---:|
+| signal (1–8) | −24.1 | −31.1 | −30.4 | −30.9 | −41.6 |
+| theme (17–24) | −17.4 | −26.6 | −26.0 | −23.5 | −30.3 |
+| front (29–36) | −14.3 | −23.0 | −22.0 | −20.1 | −29.1 |
+| lift (37–44) | −13.9 | −23.3 | −22.2 | −19.5 | −28.3 |
+| clearing (45–52) | −20.2 | −28.0 | −26.8 | −26.1 | −40.0 |
+
+Whole loop: −17.2 LUFS, 11.2 LU loudness range, −1.4 dBFS peak; 4,534 notes. At the seam the
+first second is 3 dB above the last: that is the gong, an accent where the loop starts again.
+Still not listened to by anyone but the owner.
