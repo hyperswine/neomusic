@@ -3,7 +3,17 @@
   "displayName": "NeoMusic",
   "description": "Language Server Protocol extension for NeoMusic (.neomusic) scores: semantic highlighting, go-to-definition, hover docs, symbol outline, and live error diagnostics.",
   "version": "0.1.0",
-  "publisher": "neomusic",
+  "publisher": "hyperswine",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hyperswine/neomusic.git",
+    "directory": "lsp"
+  },
+  "homepage": "https://github.com/hyperswine/neomusic/tree/main/lsp#readme",
+  "bugs": {
+    "url": "https://github.com/hyperswine/neomusic/issues"
+  },
   "engines": {
     "vscode": "^1.85.0"
   },
