@@ -1,0 +1,133 @@
+-- "Sanctum": the third piece in the Sigil / SMT suite — a solemn, eerie
+-- cathedral-of-shadows shrine theme in 3/4, answering Ritual's industrial
+-- battle drive and Night Walk's nocturnal city groove.
+-- Built from the suite's single six-note cell, D - G# - A - Bb - A - D,
+-- stretched across four bars of 3/4 over Dm - Eb - Bb - A7, with a darker
+-- B section (Gm - Eb - C#dim7 - A7) before returning to the nave.
+-- D minor, 3/4, 72 BPM, 48 bars (144 beats, 120.0 s). No tempo writer: it loops.
+-- Uses Salamander damped piano with note-off releases, quiet pipe organ and
+-- pedals, harp, oboe, expressive flute, solo violin, strings, and cathedral
+-- percussion.
+-- Needs NEOMUSIC_SAMPLES with Salamander and VSCO 2 CE: scripts/fetch-samples.py.
+
+tempo 72
+tuning 12 at C4
+meter 3
+key F
+
+-- Damped Salamander piano with recorded note-off releases and pedal lift noise.
+sound damper = gain ((0.6 + 0.4 * velocity) * adsr 0.001 0 1 0.14) sampled "acoustic/salamander.sfz"
+              + releases "acoustic/salamander.sfz"
+sound pedalUpS = sampled "acoustic/salamander-pedal-up.sfz"
+
+-- Cathedral organ, harp, woodwinds, strings, and percussion.
+sound orgQuiet = gain ((0.55 + 0.45 * velocity) * adsr 0.08 0 1 0.45) sampled "vsco/organ-quiet.sfz"
+sound orgPed   = gain ((0.65 + 0.35 * velocity) * adsr 0.12 0 1 0.6) sampled "vsco/organ-quiet-pedal.sfz"
+sound harpS    = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 1.4) sampled "vsco/harp.sfz"
+sound oboeS    = gain ((0.55 + 0.45 * velocity) * adsr 0.05 0 1 0.25) sampled "vsco/oboe-vib.sfz"
+sound fluteS   = gain ((0.55 + 0.45 * velocity) * adsr 0.06 0 1 0.3) sampled "vsco/flute-exp.sfz"
+sound bow      = gain ((0.6 + 0.4 * velocity) * adsr 0.05 0 1 0.28) sampled "vsco/solo-violin.sfz"
+sound section  = gain (velocity * adsr 0.35 0 1 1.1) sampled "vsco/strings.sfz"
+sound celloS   = gain (velocity * adsr 0.35 0 1 1.0) sampled "vsco/cellos.sfz"
+sound contraS  = gain (velocity * adsr 0.4 0 1 1.1) sampled "vsco/bass.sfz"
+sound bellS    = gain ((0.45 + 0.55 * velocity) * adsr 0.001 0 1 1.6) sampled "vsco/glockenspiel.sfz"
+sound tubeS    = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 4.5) sampled "vsco/tubular-bells.sfz"
+sound gongS    = gain (adsr 0.001 0 1 7.0) sampled "vsco/gong.sfz"
+sound bdS      = gain (adsr 0.001 0 1 2.2) sampled "vsco/bass-drum.sfz"
+
+-- A liturgical formant choir pad sitting inside the organ and strings.
+sound vox = gain (velocity * adsr 1.1 0.5 0.85 1.8)
+  (lowpass (hz 3800) 0.1 (unison 5 10 0.85 (bandpass (hz 480) 0.65 (tone saw)
+                                          + bandpass (hz 880) 0.8 (tone saw)
+                                          + gain 0.45 (tone triangle))))
+
+reverb space "rooms/jack-lyons/jack-lyons-lp2-stereo.wav" wet 0.45 predelay 0
+master rate 44100 bits 24 peak 0.8 tail 5
+
+instrument organ   = orgQuiet gain 3.2 pan 0 send 0.55
+instrument orgped  = orgPed gain 3.8 pan 0 send 0.45
+instrument piano   = damper gain 1.35 pan -0.18 send 0.48
+instrument pedal   = pedalUpS gain 12 send 0.25 pitch 64
+instrument harp    = harpS gain 1.75 pan 0.28 send 0.58
+instrument oboe    = oboeS gain 2.4 pan -0.14 send 0.52
+instrument flute   = fluteS gain 2.2 pan 0.2 send 0.55
+instrument violin  = bow gain 2.9 pan 0.06 send 0.52
+instrument strings = section gain 0.95 pan 0 send 0.6
+instrument cellos  = celloS gain 1.15 pan -0.12 send 0.55
+instrument contra  = contraS gain 1.6 pan 0.08 send 0.45
+instrument choir   = vox gain 0.17 pan 0 send 0.68
+instrument glock   = bellS gain 4.5 pan 0.38 send 0.58
+instrument bells   = tubeS gain 2.5 pan -0.25 send 0.65
+instrument gong    = gongS gain 1.8 send 0.68 pitch 48
+instrument bdrum   = bdS gain 1.4 send 0.45 pitch 36
+
+-- The suite's six-note cell cast in 3/4 (4 bars = 12 beats):
+-- D - G# - A - Bb - A - D, and its answering half resolving to F (r+3).
+sig3 #r = [r:3 [r + 6] [r + 7] [r + 8] [r + 8]:2 [r + 7] r:3]
+ans3 #r = [r:3 [r + 6] [r + 7] [r + 8] [r + 8]:2 [r + 7] [r + 3]:3]
+-- B-section variation (Gm - Eb - C#dim7 - A7): 4 bars = 12 beats.
+bmel1 #r = [[r + 5]:2 [r + 6] [r + 7]:3 [r + 8]:2 [r + 7] [r + 5]:2 [r + 3]]
+bmel2 #r = [[r + 1]:2 [r + 3] [r + 5]:2 [r + 7] [r + 6]:2 [r + 7] [r + 9]:3]
+
+-- Broken 3/4 harp arpeggios (1 bar = 3 beats = six eighths).
+arp3 #a #b #c #d = [a b c d c b]:1/2
+hDm = arp3 -10 -3 2 5
+hEb = arp3 -9 -2 3 7
+hBb = arp3 -14 -7 -2 2
+hA  = arp3 -17 -10 -5 1
+hLoop = [hDm hEb hBb hA]
+
+hGm  = arp3 -17 -10 -5 -2
+hCsd = arp3 -11 -5 -2 4
+hBLoop = [hGm hEb hCsd hA]
+
+-- Organ manual voicings (1 bar = 3 beats each, 4 bars = 12 beats).
+oDm  = (-10 -3 2 5):3
+oEb  = (-9 -2 3 7):3
+oBb  = (-14 -7 -2 2):3
+oA   = (-17 -10 -5 1):3
+oLoop = [oDm oEb oBb oA]
+
+oGm  = (-17 -10 -5 -2):3
+oCsd = (-11 -5 -2 4):3
+oBLoop = [oGm oEb oCsd oA]
+
+-- Organ pedal & contrabass roots (4 bars = 12 beats).
+pLoop  = [-22:3 -21:3 -26:3 -15:3]
+pBLoop = [-17:3 -21:3 -23:3 -15:3]
+
+-- Strings & choir pads (4 bars = 12 beats).
+sLoop  = [(-10 -3 2 9):3 (-9 -2 3 10):3 (-14 -7 -2 5):3 (-17 -10 -5 1):3]
+sBLoop = [(-17 -10 -5 2):3 (-9 -2 3 7):3 (-11 -5 -2 7):3 (-17 -10 -5 1):3]
+cLoop  = [(-10 -3 5 9):3 (-9 -2 7 10):3 (-14 -7 2 5):3 (-17 -10 1 4):3]
+cBLoop = [(-17 -10 -2 2):3 (-9 -2 3 7):3 (-11 -5 4 7):3 (-17 -10 1 4):3]
+
+-- Sparse piano ostinato: motif cell fragments in high register (4 bars = 12 beats).
+kA = [pedal [2:1.5 8:0.5 9:1] pedal [10:2 9:1] pedal [5:1.5 2:1.5] pedal [1:2 _:1]]
+kB = [pedal [7:1.5 8:0.5 9:1] pedal [10:2 7:1] pedal [13:1.5 10:1.5] pedal [9:2 _:1]]
+kIntro = [pedal [(-10 -3 2):3] pedal [(-9 -2 3):3] pedal [(-14 -7 -2):3] pedal [(-17 -10 -5):3]]
+
+-- Form (48 bars = 144 beats):
+-- Intro: bars 1-8   (beats 0-24)
+-- A:     bars 9-16  (beats 24-48)   oboe states motif
+-- A':    bars 17-24 (beats 48-72)   violin & flute join, strings enter
+-- B:     bars 25-32 (beats 72-96)   darker Gm-Eb-C#dim7-A7 swell, choir & cellos
+-- A'':   bars 33-40 (beats 96-120)  full cathedral climax
+-- Outro: bars 41-48 (beats 120-144) thins back to organ, harp, bells for clean loop
+
+organ:   [vel 0.45 [oLoop]*2 vel 0.55 [oLoop]*2 vel 0.65 [oLoop]*2 vel 0.72 [oBLoop]*2 vel 0.78 [oLoop]*2 dim 0.65 0.42 [oLoop oLoop]]
+orgped:  [vel 0.55 [pLoop]*2 vel 0.65 [pLoop]*2 vel 0.72 [pLoop]*2 vel 0.78 [pBLoop]*2 vel 0.85 [pLoop]*2 dim 0.72 0.52 [pLoop pLoop]]
+harp:    humanize 11 [vel 0.55 [hLoop]*2 vel 0.62 [hLoop]*2 vel 0.68 [hLoop]*2 vel 0.72 [hBLoop]*2 vel 0.75 [hLoop]*2 dim 0.68 0.52 [hLoop hLoop]]
+piano:   humanize 7  [vel 0.48 [kIntro]*2 vel 0.58 [kA]*2 vel 0.62 [kA]*2 vel 0.68 [kB]*2 vel 0.72 [kA]*2 vel 0.45 [kIntro]*2]
+pedal:   [[_:3 0 _:2]*24]
+oboe:    humanize 13 [_:24 vel 0.72 [sig3 2 ans3 2] _:24 vel 0.75 [bmel1 2 bmel2 2] vel 0.78 [sig3 2 ans3 2] _:24]
+flute:   humanize 17 [_:48 vel 0.68 [sig3 14 ans3 14] _:24 vel 0.75 [sig3 14 ans3 14] vel 0.55 [sig3 14 _:12]]
+violin:  humanize 19 [_:48 vibrato 0.05 vel 0.75 [sig3 2 ans3 2] vibrato 0.06 vel 0.82 [bmel1 14 bmel2 14] vibrato 0.07 vel 0.88 [sig3 14 ans3 14] _:24]
+strings: [_:48 cresc 0.35 0.58 [sLoop sLoop] cresc 0.55 0.78 [sBLoop sBLoop] vel 0.82 [sLoop sLoop] dim 0.62 0.25 [sLoop sLoop]]
+cellos:  [_:48 vel 0.55 [oLoop]*2 vel 0.72 [oBLoop]*2 vel 0.78 [oLoop]*2 dim 0.55 0.25 [oLoop oLoop]]
+contra:  [_:72 vel 0.68 [pBLoop]*2 vel 0.78 [pLoop]*2 _:24]
+choir:   [_:72 cresc 0.35 0.72 [cBLoop cBLoop] vel 0.78 [cLoop cLoop] dim 0.58 0.22 [cLoop cLoop]]
+glock:   humanize 23 [_:12 vel 0.55 [sig3 26] _:36 vel 0.62 [sig3 26] _:36 vel 0.7 [sig3 26] _:24]
+bells:   [2:6 _:18 2:6 _:18 2:6 _:18 7:6 _:18 2:6 _:18 2:6 _:18]
+gong:    [0:12 _:60 0:12 _:12 0:12 _:36]
+bdrum:   humanize 29 [_:72 [0:3 _:9]*4 _:24]

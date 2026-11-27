@@ -1,0 +1,68 @@
+{
+  "name": "neomusic-lsp",
+  "displayName": "NeoMusic",
+  "description": "Language Server Protocol extension for NeoMusic (.neomusic) scores: semantic highlighting, go-to-definition, hover docs, symbol outline, and live error diagnostics.",
+  "version": "0.1.0",
+  "publisher": "neomusic",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "activationEvents": [
+    "onLanguage:neomusic"
+  ],
+  "main": "./extension.js",
+  "contributes": {
+    "languages": [
+      {
+        "id": "neomusic",
+        "aliases": [
+          "NeoMusic",
+          "neomusic"
+        ],
+        "extensions": [
+          ".neomusic"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "neomusic",
+        "scopeName": "source.neomusic",
+        "path": "./syntaxes/neomusic.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "neomusic.restartServer",
+        "title": "NeoMusic: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "NeoMusic",
+      "properties": {
+        "neomusic.executablePath": {
+          "type": "string",
+          "default": "",
+          "description": "Optional path to the neo-music CLI binary for compiler-backed error diagnostics. When empty, searches PATH and workspace dist-newstyle."
+        },
+        "neomusic.samplesDir": {
+          "type": "string",
+          "default": "",
+          "description": "Optional NEOMUSIC_SAMPLES directory path passed to neo-music check and used to resolve quoted .sfz/.wav paths."
+        },
+        "neomusic.enableCliDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run `neo-music check` in the background to supplement static diagnostics with exact compiler errors."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "test": "node test/test_lsp.js"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "NeoMusic",
+  "scopeName": "source.neomusic",
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#header" },
+    { "include": "#numberParam" },
+    { "include": "#operator" },
+    { "include": "#keyword" },
+    { "include": "#number" },
+    { "include": "#rest" }
+  ],
+  "repository": {
+    "comment": {
+      "name": "comment.line.double-dash.neomusic",
+      "match": "--.*$"
+    },
+    "string": {
+      "name": "string.quoted.double.neomusic",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": []
+    },
+    "header": {
+      "match": "^(tempo|tuning|meter|key|sound|instrument|reverb|master)\\b",
+      "captures": {
+        "1": { "name": "keyword.control.directive.neomusic" }
+      }
+    },
+    "numberParam": {
+      "name": "variable.parameter.number.neomusic",
+      "match": "#[A-Za-z][A-Za-z0-9_-]*"
+    },
+    "operator": {
+      "name": "keyword.operator.neomusic",
+      "match": "(->|&|\\*|\\+|:|=)"
+    },
+    "keyword": {
+      "name": "keyword.other.neomusic",
+      "match": "\\b(stretch|rev|inv|gate|pedal|speed|cycle|pitch|level|strength|dynamics|across|glide|lag|sine|square|triangle|saw|noise|start|cents|from|osc|amp|cutoff|resonance|highpass|lowpass|bandpass|width|tone|plucked|sampled|releases|gain|bend|drive|unison|pan|bus|adsr|linear|approach|then|release|lfo|hz|filter|velocity|space|hall|none|room|damping|wet|predelay|peak|tail|rate|bits|normalize|staff|send|choke|mono|strings|at|up|detune|conductor)\\b"
+    },
+    "number": {
+      "name": "constant.numeric.neomusic",
+      "match": "-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?"
+    },
+    "rest": {
+      "name": "constant.language.rest.neomusic",
+      "match": "(?<![A-Za-z0-9_-])_(?![A-Za-z0-9_-])"
+    }
+  }
+}
