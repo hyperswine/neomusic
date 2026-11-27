@@ -1,8 +1,8 @@
 # Terra II · Front Line
 
 **Kind:** composition and implementation record. 2026-11-18.
-**Status:** written and measured; not yet listened to by the owner. On trial in Terra II on the
-branch `front-line-music`; the game's `main` still plays Skyward, Little World.
+**Status:** written and measured. Verdict 2026-11-27 (last section): acceptable, but not quite
+the feeling the owner wanted. The second version is Terra II's `main`, on trial.
 
 The brief: a soundtrack for Terra II in the line of the Canopy Lights pieces but electronic and
 progressive, a strong bassline set against the treble, with synth strings, violin, guitar and
@@ -143,3 +143,15 @@ the new mid-range layers had pushed the treble to 10 dB under the mids):
 Whole loop: −17.2 LUFS, 11.2 LU loudness range, −1.4 dBFS peak; 4,534 notes. At the seam the
 first second is 3 dB above the last: that is the gong, an accent where the loop starts again.
 Still not listened to by anyone but the owner.
+
+## Verdict, 2026-11-27
+
+The owner listened and finds it acceptable, but not quite the feeling wanted: it is "kind of
+getting there but not quite" the line being aimed at, which is closer to a Shin Megami Tensei
+soundtrack. So it stays a candidate rather than the model to follow. The follow-up pieces
+built to that brief are recorded in `2026-11-27-SMT-SUITE.md`.
+
+Where it stands, correcting the status above as first written: the second version has been in
+Terra II's `main` since 2026-11-18 (`ca41f8d`, "Front Line, second version"), wired in as
+`models/music/Front_Line.mp3` and byte-identical to the MP3 in this repository. There is no
+`front-line-music` branch; the trial is on `main`.

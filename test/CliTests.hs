@@ -33,7 +33,13 @@ cliGroup = Group "neo-music command line"
         , ["--bits", "32"], ["--bits", "8"], ["--mp3-quality", "10"], ["--mp3-quality", "-1"]
         , ["--rate", "48000", "--rate", "44100"] ])
   , ("defaults are unchanged", unit $
-      defaultAudioOpts === AudioOpts True Nothing Nothing Nothing)
+      defaultAudioOpts === AudioOpts True Nothing Nothing Nothing False)
+  , ("--loop is a flag, once", unit $ do
+      parseArgs ["render", "a.neomusic", "-o", "a.wav", "--loop"]
+        === Right (Audio False "a.neomusic" (Just "a.wav") defaultAudioOpts {optLoop = True})
+      parseArgs ["render", "a.neomusic", "--loop", "-o", "a.flac", "--bits", "24"]
+        === Right (Audio False "a.neomusic" (Just "a.flac") defaultAudioOpts {optLoop = True, optBits = Just 24})
+      assert (isLeft (parseArgs ["render", "a.neomusic", "-o", "a.wav", "--loop", "--loop"])))
   , ("encoder arguments per extension", unit $ do
       encoderArgs 2 ".mp3" === Just ["-codec:a", "libmp3lame", "-q:a", "2"]
       encoderArgs 0 ".mp3" === Just ["-codec:a", "libmp3lame", "-q:a", "0"]
@@ -50,7 +56,21 @@ cliGroup = Group "neo-music command line"
       parseArgs ["staff", "a.neomusic", "-o", "a.ly", "--pdf"] === Right (Export "staff" "a.neomusic" "a.ly" ["--pdf"])
       parseArgs ["sheet", "a.neomusic", "--marks"] === Right (SheetStdout "a.neomusic" ["--marks"])
       parseArgs ["check", "a.neomusic"] === Right (Check "a.neomusic")
-      parseArgs ["analyze", "a.neomusic"] === Right (Analyze "a.neomusic"))
+      parseArgs ["analyze", "a.neomusic"] === Right (Analyze "a.neomusic" defaultAnalyzeOpts))
+  , ("analyze takes --bars A-B and --stems DIR, once each, in either order", unit $ do
+      let bars = defaultAnalyzeOpts {optBars = Just (29, 36)}
+      parseArgs ["analyze", "a.neomusic", "--bars", "29-36"] === Right (Analyze "a.neomusic" bars)
+      parseArgs ["analyze", "a.neomusic", "--stems", "out/stems", "--bars", "1-8"]
+        === Right (Analyze "a.neomusic" bars {optBars = Just (1, 8), optStems = Just "out/stems"})
+      parseArgs ["analyze", "a.neomusic", "--bars", "29-36", "--stems", "s"] === Right (Analyze "a.neomusic" bars {optStems = Just "s"})
+      let sections = defaultAnalyzeOpts {optSections = Just 8}
+      parseArgs ["analyze", "a.neomusic", "--sections", "8"] === Right (Analyze "a.neomusic" sections)
+      parseArgs ["analyze", "a.neomusic", "--stems", "d", "--sections", "4"] === Right (Analyze "a.neomusic" sections {optSections = Just 4, optStems = Just "d"})
+      mapM_ (\flags -> assert (isLeft (parseArgs (["analyze", "a.neomusic"] ++ flags))))
+        [ ["--bars", "0-8"], ["--bars", "9-8"], ["--bars", "8"], ["--bars", "a-b"], ["--bars"], ["--stems"]
+        , ["--sections", "0"], ["--sections", "-2"], ["--sections", "eight"], ["--sections"]
+        , ["--sections", "8", "--sections", "4"], ["--sections", "8", "--bars", "1-4"], ["--bars", "1-4", "--sections", "8"]
+        , ["--bars", "1-4", "--bars", "5-8"], ["--stems", "a", "--stems", "b"], ["--loudness"] ])
   , ("unknown commands show usage", unit $
       parseArgs ["bogus", "a.neomusic", "-o", "x"] === Left usage)
   , ("macOS prefers afplay", unit $

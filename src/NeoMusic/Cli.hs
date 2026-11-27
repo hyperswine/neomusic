@@ -1,6 +1,6 @@
 -- | Command-line parsing for @neo-music@, kept pure so it can be tested.
 module NeoMusic.Cli
-  ( Invocation (..), AudioOpts (..), defaultAudioOpts, parseArgs, usage
+  ( Invocation (..), AudioOpts (..), defaultAudioOpts, AnalyzeOpts (..), defaultAnalyzeOpts, parseArgs, usage
   , playerCandidates, pickPlayer
   ) where
 
@@ -14,7 +14,7 @@ data Invocation
   | Export String FilePath FilePath [String]
     -- ^ midi, sheet, hybrid or staff to a file, with flags
   | SheetStdout FilePath [String]
-  | Analyze FilePath
+  | Analyze FilePath AnalyzeOpts
   | Check FilePath
   deriving (Eq, Show)
 
@@ -24,10 +24,21 @@ data AudioOpts = AudioOpts
   , optRate :: Maybe Int          -- ^ @--rate@: override the score's sample rate
   , optBits :: Maybe Int          -- ^ @--bits@: override the score's export depth
   , optMp3Quality :: Maybe Int    -- ^ @--mp3-quality@: LAME VBR 0 (best) .. 9; default 2
-  } deriving (Eq, Show)
+  , optLoop :: Bool }             -- ^ @--loop@: a seamless loop of the score's own length
+  deriving (Eq, Show)
 
 defaultAudioOpts :: AudioOpts
-defaultAudioOpts = AudioOpts { optDither = True, optRate = Nothing, optBits = Nothing, optMp3Quality = Nothing }
+defaultAudioOpts = AudioOpts { optDither = True, optRate = Nothing, optBits = Nothing, optMp3Quality = Nothing, optLoop = False }
+
+-- | Options for @analyze@.
+data AnalyzeOpts = AnalyzeOpts
+  { optBars :: Maybe (Int, Int)   -- ^ @--bars A-B@: measure bars A to B (from 1) rather than the whole piece
+  , optSections :: Maybe Int      -- ^ @--sections N@: measure every run of N bars, in one pass
+  , optStems :: Maybe FilePath }  -- ^ @--stems DIR@: also write each part's premaster stem there
+  deriving (Eq, Show)
+
+defaultAnalyzeOpts :: AnalyzeOpts
+defaultAnalyzeOpts = AnalyzeOpts { optBars = Nothing, optSections = Nothing, optStems = Nothing }
 
 usage :: String
 usage = unlines
@@ -36,14 +47,21 @@ usage = unlines
   , "       neo-music {midi|sheet|hybrid|staff} song.neomusic -o output [sheet/hybrid: --marks] [staff: --pdf --no-numbers]"
   , "       neo-music sheet song.neomusic [--marks]      (numeric sheet to stdout)"
   , "       neo-music check song.neomusic"
-  , "       neo-music analyze song.neomusic     (peaks, master gain, active notes, LUFS)"
+  , "       neo-music analyze song.neomusic [--bars A-B | --sections N] [--stems DIR]"
+  , "             (peaks, master gain, active notes; each part's level in the mix, by window; LUFS)"
   , ""
   , "audio options:"
   , "  --rate HZ          sample rate, 8000..192000 (default: the score's, usually 44100)"
   , "  --bits 16|24       export depth (default: the score's, usually 16)"
   , "  --mp3-quality 0-9  LAME VBR quality, 0 best (default 2)"
   , "  --no-dither        truncate to 16 bits instead of TPDF dither (24-bit is never dithered)"
+  , "  --loop             a seamless loop: exactly the score's length, with what rings past its end added to its start"
   , "  mp3/flac/ogg/opus/m4a are encoded by ffmpeg, which must be on PATH"
+  , ""
+  , "analyze options:"
+  , "  --bars A-B         measure bars A to B (from 1, the meter's beats a bar) instead of the whole piece"
+  , "  --sections N       measure every run of N bars in one pass: the mix in each, and a table of every part across them"
+  , "  --stems DIR        also write each part alone, before the master stage, as DIR/<part>.wav (24-bit)"
   , ""
   , "play uses afplay on macOS, or ffplay/aplay elsewhere, whichever is on PATH."
   ]
@@ -61,7 +79,7 @@ parseArgs args = case args of
   "staff" : input : "-o" : output : flags | all (`elem` ["--pdf", "--no-numbers"]) flags ->
     Right (Export "staff" input output flags)
   "sheet" : input : flags | all (== "--marks") flags -> Right (SheetStdout input flags)
-  ["analyze", input] -> Right (Analyze input)
+  "analyze" : input : rest -> parseAnalyze input rest
   ["check", input] -> Right (Check input)
   _ -> Left usage
 
@@ -72,6 +90,7 @@ parseAudio play input = go Nothing defaultAudioOpts
       [] -> Right (Audio play input out opts)
       "-o" : file : rest | out == Nothing -> go (Just file) opts rest
       "--no-dither" : rest -> go out opts {optDither = False} rest
+      "--loop" : rest | not (optLoop opts) -> go out opts {optLoop = True} rest
       "--rate" : v : rest | optRate opts == Nothing ->
         number "--rate" v (\r -> r >= 8000 && r <= 192000) "8000..192000" >>= \r -> go out opts {optRate = Just r} rest
       "--bits" : v : rest | optBits opts == Nothing ->
@@ -79,6 +98,21 @@ parseAudio play input = go Nothing defaultAudioOpts
       "--mp3-quality" : v : rest | optMp3Quality opts == Nothing ->
         number "--mp3-quality" v (\q -> q >= 0 && q <= 9) "0..9" >>= \q -> go out opts {optMp3Quality = Just q} rest
       flag : _ -> Left ("unknown or repeated audio option: "++flag++"\n\n"++usage)
+
+parseAnalyze :: FilePath -> [String] -> Either String Invocation
+parseAnalyze input = go defaultAnalyzeOpts
+  where
+    go opts args = case args of
+      [] -> Right (Analyze input opts)
+      "--bars" : v : rest | optBars opts == Nothing, optSections opts == Nothing -> bars v >>= \b -> go opts {optBars = Just b} rest
+      "--sections" : v : rest | optSections opts == Nothing, optBars opts == Nothing -> case readMaybe v of
+        Just n | n >= 1 -> go opts {optSections = Just n} rest
+        _ -> Left ("--sections must be a number of bars, at least 1, got " ++ show v)
+      "--stems" : dir : rest | optStems opts == Nothing -> go opts {optStems = Just dir} rest
+      flag : _ -> Left ("unknown or repeated analyze option: "++flag++"\n\n"++usage)
+    bars v = case break (== '-') v of
+      (a, '-' : b) | [x, y] <- fmap readMaybe [a, b], Just x' <- x, Just y' <- y, x' >= 1, y' >= x' -> Right (x', y')
+      _ -> Left ("--bars must be A-B with A at least 1 and B not before A, got " ++ show v)
 
 number :: String -> String -> (Int -> Bool) -> String -> Either String Int
 number flag v ok range = case readMaybe v of

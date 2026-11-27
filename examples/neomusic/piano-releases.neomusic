@@ -1,0 +1,60 @@
+-- "Dampers": what a piano does when a key is let go, and when the pedal lifts.
+-- Until now every piano score cut its notes with one long release (1.2 s in
+-- Undertow and the Canopy Lights pieces), because the Salamander map held only
+-- the notes' attacks. The library also recorded each key's release: the noise
+-- of the key, and the resonance left in the strings. They are in the map now
+-- as `trigger=release` regions, which only `releases` plays, from note-off.
+-- Three hearings of one phrase: as before, with dampers, and under the pedal.
+-- C major, 4/4, 96, 27 bars: the phrase (8), the same with dampers (8), the
+-- chords under the pedal (8), a close (3).
+-- Needs NEOMUSIC_SAMPLES with Salamander: scripts/fetch-samples.py.
+
+tempo 96
+tuning 12 at C4
+meter 4
+key C
+
+-- The damper: the held recording is cut over 0.12 s, and from note-off the
+-- release recordings sound, as the library mapped them (the key's noise at
+-- -37 dB, the string resonance by the note's strength, each quieter by its
+-- rt_decay for every second the key was held).
+sound damper = gain ((0.6 + 0.4 * velocity) * adsr 0.001 0 1 0.12) sampled "acoustic/salamander.sfz"
+              + releases "acoustic/salamander.sfz"
+-- The same notes as every earlier piano score sounds them: one long release.
+sound ringing = gain ((0.6 + 0.4 * velocity) * adsr 0.001 0 1 1.2) sampled "acoustic/salamander.sfz"
+-- The sustain pedal's own noise as it comes up (there is a -down map too).
+sound pedalUpS = sampled "acoustic/salamander-pedal-up.sfz"
+
+reverb space "rooms/jack-lyons/jack-lyons-lp2-stereo.wav" wet 0.3 predelay 0
+master rate 44100 bits 24 peak 0.8 tail 4
+
+instrument damped = damper gain 1.5 pan -0.15 send 0.4
+instrument ring    = ringing gain 1.5 pan 0.15 send 0.4
+instrument pedal   = pedalUpS gain 16 send 0.2 pitch 64
+
+-- A line with repeated notes and steps back down, where a note that rings on
+-- under the next one is heard: eight bars.
+lineA = 7:1 9:1 11:1 12:2 11:1 9:2   7:1 9:1 11:1 12:1 14:2 12:2
+lineB = 11:1 9:1 7:1 4:2 5:1 7:2     4:1 5:1 7:1 9:1 7:1 5:1 4:2 4:2
+
+-- Chords two beats apart: the hand lets each go and the pedal holds both to
+-- the bar's end, where it lifts.
+F  = (-16 -9 -5 0 5)
+G  = (-14 -7 -3 2 7)
+Em = (-12 -5 -1 4 9)
+Am = (-17 -12 -5 0 4)
+
+-- Both pianos use one seed, so the phrase is played the same twice and only
+-- the release differs. One tempo writer: the damped piano's own last bar.
+
+-- As before: the phrase with the long release, on the right.
+ring: humanize 7 [[lineA lineB] _:32]
+
+-- With the dampers, on the left: the phrase, then the chords under the
+-- pedal, then a close on the final chord.
+damped: humanize 7 [_:32 [lineA lineB]
+  vel 0.55 [pedal [F:2 G:2] pedal [Em:2 Am:2] pedal [F:2 G:2] pedal [Em:2 Am:2]]
+  14:1 11:1 9:1 7:1 5:2 4:2  rit 0.85 [_:1 hold 2 [vel 0.6 [(0 4 7 12):3]]]]
+
+-- The pedal comes up at each of those eight bar lines.
+pedal: humanize 13 [_:68 [0 _:3]*8]

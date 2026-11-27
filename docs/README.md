@@ -53,3 +53,4 @@ Pages written before 2026-10-21 came from HaskPlayground, where they moved into 
 | 2026-11-10 | [CANOPY-LIGHTS-II](2026-11-10-CANOPY-LIGHTS-II.md) | accepted syncopated atmospheric J-pop arrangement, mix diagnostics, independent sample takes and recorded bass |
 | 2026-11-11 | [CANOPY-LIGHTS-III](2026-11-11-CANOPY-LIGHTS-III.md) | canonical sophisticated arrangement: nylon guitar, solo violin, bass solo and whole-tone lift to E major, with mix diagnostics |
 | 2026-11-18 | [TERRA-FRONT-LINE](2026-11-18-TERRA-FRONT-LINE.md) | Terra II soundtrack candidate: progressive electronic in B minor, 124 BPM, sixteenth-note bass against a treble arp, beat-synced ducking synth strings, violin, steel and nylon guitar, piano; exported as a seamless loop |
+| 2026-11-27 | [SMT-SUITE](2026-11-27-SMT-SUITE.md) | SMT-inspired suite (`Ritual` and `Night Walk`) plus `releases`, `choke`/`mono strings`, `--loop`, and per-part `analyze` |

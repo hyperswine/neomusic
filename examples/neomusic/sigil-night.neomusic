@@ -1,0 +1,116 @@
+-- "Night Walk": the second of three pieces on one motif, in the spirit of the
+-- darker Shin Megami Tensei soundtracks: a slow, slinky theme for a city at
+-- night, where the battle piece is electric and hard.
+-- The motif is the suite's one cell, D - G# - A - Bb - A - D, in long-short-
+-- short, long-short-short, on the same progression (D minor, E-flat, B-flat,
+-- A7), now voiced as rootless ninth chords. Its answering half ends on the
+-- minor third. It is sung by the solo violin, whispered an octave up by a
+-- sine with portamento, and shadowed by the clarinet an octave down.
+-- D minor, 4/4, 84. Intro 4 | A 8 | A' 8 | B 8 | A'' 6 | coda 2.
+-- The piano is the damped one: its keys have their releases, and the pedal
+-- holds the intro's rolled chords, then lifts (with its noise) at the theme.
+-- The bass is recorded, and slides.
+-- Needs NEOMUSIC_SAMPLES with Salamander, VSCO 2 CE, Fashionbass and Big
+-- Rusty Drums: scripts/fetch-samples.py.
+
+tempo 84
+tuning 12 at C4
+meter 4
+key F
+
+-- The damper: the held recording is cut over 0.12 s, and from note-off the
+-- release recordings sound, as the library mapped them.
+sound damper = gain ((0.6 + 0.4 * velocity) * adsr 0.001 0 1 0.12) sampled "acoustic/salamander.sfz"
+              + releases "acoustic/salamander.sfz"
+sound pedalUpS = sampled "acoustic/salamander-pedal-up.sfz"
+sound eb = gain ((0.45 + 0.55 * velocity) * adsr 0.003 0 1 0.15) lowpass (hz 2800) 0.1 sampled "bass/fashionbass.sfz"
+sound bow = gain ((0.62 + 0.38 * velocity) * adsr 0.04 0 1 0.22) sampled "vsco/solo-violin.sfz"
+sound section = gain (velocity * adsr 0.12 0 1 0.9) sampled "vsco/strings.sfz"
+sound clarS = gain ((0.45 + 0.55 * velocity) * adsr 0.05 0 1 0.35) sampled "vsco/clarinet.sfz"
+sound hp = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 1.1) sampled "vsco/harp.sfz"
+sound bell = gain ((0.4 + 0.6 * velocity) * adsr 0.001 0 1 1.2) sampled "vsco/glockenspiel.sfz"
+sound bellsS = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 4) sampled "vsco/tubular-bells.sfz"
+sound kd = sampled "rock/kick.sfz"
+sound sd = sampled "rock/sidestick.sfz"
+sound hh = sampled "rock/hat-closed.sfz"
+sound brushS = sampled "rock/snare-brush.sfz"
+-- A voice with no words: five saws through two formants, a triangle under.
+sound vox = gain (velocity * adsr 0.9 0.6 0.85 1.6)
+  (lowpass (hz 4200) 0.1 (unison 5 11 0.85 (bandpass (hz 520) 0.6 (tone saw)
+                                            + bandpass (hz 960) 0.8 (tone saw)
+                                            + gain 0.5 (tone triangle))))
+-- The whisper: a sine that glides, with a wide, slow vibrato.
+sound wail from sine
+  amp velocity * adsr 0.12 0.2 0.85 0.5
+sound sub = gain ((0.8 + 0.2 * velocity) * adsr 0.05 0 1 0.8) (bend (-12) (tone sine))
+
+reverb space "rooms/jack-lyons/jack-lyons-lp2-stereo.wav" wet 0.4 predelay 0
+master rate 44100 bits 24 peak 0.8 tail 5
+
+instrument piano   = damper gain 1.7 pan -0.1 send 0.4
+instrument pedal   = pedalUpS gain 14 send 0.2 pitch 64
+instrument bass    = eb gain 1.1 send 0.08
+instrument violin  = bow gain 3.4 pan 0.12 send 0.5
+instrument clarinet = clarS gain 2.2 pan -0.3 send 0.55
+instrument wail    = wail gain 0.12 pan 0.35 send 0.6
+instrument strings = section gain 0.9 pan 0 send 0.55
+instrument vox     = vox gain 0.16 pan 0 send 0.65
+instrument sub     = sub gain 0.3
+instrument harp    = hp gain 1.6 pan -0.35 send 0.55
+instrument glock   = bell gain 5 pan 0.45 send 0.55
+instrument bells   = bellsS gain 2.6 pan -0.05 send 0.6
+instrument kick    = kd gain 1.1 send 0.08 pitch 36
+instrument stick   = sd gain 1.6 pan 0.1 send 0.2 pitch 37
+instrument hat     = hh gain 0.4 pan -0.2 send 0.12 pitch 42
+instrument brush   = brushS gain 1.2 pan -0.05 send 0.35 pitch 38
+
+-- The motif, two bars, on its tonic, and its answering half, to the minor third.
+sig #r = r:2 [r + 6] [r + 7] [r + 8]:2 [r + 7] r
+ans #r = r:2 [r + 6] [r + 7] [r + 8]:2 [r + 7] [r + 3]
+-- One bar of comping on a chord: off the first beat, a push before three.
+comp x = [gate 0.8 [x:1/2 _:1.5 x:1/2 x:1/2 _:1/2 x:1/2]]
+-- Rootless voicings: Dm9, Ebmaj7#11, Bbmaj9, Gdim7 (A7b9 without its root).
+pDm = (-7 -3 0 4)
+pEb = (-5 -1 2 9)
+pBb = (-7 -3 0 2)
+pGd = (-5 -1 1 5)
+ploop = comp pDm comp pEb comp pBb comp pGd
+-- The bass, a bar each, with slides.
+b1 = [-22:1.5 -22:0.5 -29:1 -24:1]
+b2 = [-21:2 -18:1 -27:1]
+b3 = [-27:1.5 -27:0.5 -6:1 -10:1]
+b4 = [-18:1 -27:1 -13:1 -29:1]
+-- The bed.
+sDm = (-10 -5 -3 9):8
+sEb = (-9 -5 -1 3):8
+sBb = (-14 -10 -2 5):8
+sGd = (-18 -10 -5 1):8
+-- The kit, a bar each.
+K = [0 _ _:1/2 0:1/2 _:1]
+S = [_:2 0:1/2 _:1 0:1/2]
+h8 = [[0]*8]:1/2
+br = [_:3 0]
+-- A rolled chord for the piano's intro, and a harp run into each section.
+roll = [-22:1/2 -10:1/2 -3:1/2 2:1/2 5:1/2 9:1/2 14:1]
+run = [14 17 19 22 24 26]:1/2
+R16 = _:16
+
+-- One tempo writer: the piano's own last bar, a ritardando into a fermata.
+
+piano: humanize 7 [pedal [[roll]*3 _:4] [ploop]*7 comp pDm comp pEb comp pBb
+  rit 0.8 [_:1 hold 2 [(-22 -14 -10 -5 -3 2 5 9):3]]]
+pedal: [_:16 0 _:120 0 _]
+bass: humanize 11 [_:8 -22:8 glide 1/3 [[b1 b2 b3 b4]*7 b1 b2 b3] -22:4]
+violin: humanize 7 [_:16 vibrato 0.06 [[sig 2 ans 2]*4 9:8 10:8 5:8 9:8 sig 2 ans 2] 2:4]
+clarinet: humanize 13 [_:48 [sig -10 ans -10]*2 _]
+wail: [_:80 glide 1/2 vibrato 0.1 [sig 14 ans 14 sig 14 ans 14] _]
+strings: [_:16 cresc 0.3 0.5 [[sDm sEb sBb sGd]*3] dim 0.45 0.3 [sDm sEb sBb sDm]]
+vox: [_:80 cresc 0.3 0.5 [(-22 -10 -3 9):16 (-21 -13 -8 3):16] dim 0.4 0.2 [(-27 -15 -10 2):16] _]
+sub: [_:16 [-22:8 -21:8 -27:8 -29:8]*4]
+harp: humanize 19 [_:12 run _:29 run _:29 run _:29 run _]
+glock: [_:16 [sig 26]*3 _:64 [sig 26]*2 _]
+bells: [2:8 _:40 2:8 _:24 2:8 _:48 2:8]
+kick: humanize 29 [_:16 [K]*30]
+stick: humanize 31 [_:16 [S]*30]
+hat: humanize 37 [_:16 vel 0.3 swing 0.6 [h8]*30]
+brush: humanize 41 [_:16 vel 0.3 [br]*30]

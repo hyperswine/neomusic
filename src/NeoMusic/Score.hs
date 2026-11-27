@@ -1,13 +1,13 @@
 -- | Unitless music. Interpretation is supplied once, outside the score tree.
 module NeoMusic.Score
-  ( Event(..), Phrase, Name, Score(..), Shape(..), PitchIdentity(..), Instrument(..), Performance(..)
+  ( Event(..), Phrase, Name, Score(..), Shape(..), PitchIdentity(..), Choke(..), Instrument(..), Performance(..)
   , steady, swung, speedOf, swingOf, shapeSource
   , TimeMap, timeMap, timePieces, performed, tempoNodes, tempoSpans, exactSpeedAt, overlappingTempo, hold
   , module NeoMusic.Signal
   , addPitch, scaleStrength, strengthAcross, scaleLevel, levelAcross, dynamicsAcross, pitchAcross, addLag, lagAcross, glide, vel, pitchParts, bendMotion, swellMotion, vibrates
   , BeatEvent(..), n, chord, rest, hit, hush, transpose, invert, retro, stretch
   , withRhythm, withGate, scaleGate, staccato, pedal
-  , mapPhrases, scaleScore, reverseScore, ensemble, conductorTrack, arrange, conductorOf, withoutTempo, tempoClash, scoreLength, flatten, validate, render, writeAudio, writeAudioWith, writeAudioEncoded
+  , mapPhrases, scaleScore, reverseScore, ensemble, conductorTrack, arrange, conductorOf, withoutTempo, tempoClash, scoreLength, flatten, validate, chokeOnsets, eventGroups, render, beatSeconds, writeAudio, writeAudioWith, writeAudioEncoded, writeAudioLoop
   , defaultInstrument, defaultPerformance
   ) where
 
@@ -18,6 +18,7 @@ import GHC.Float (expm1)
 import Data.Ratio (denominator, numerator)
 import qualified NeoMusic.Audio as A
 import NeoMusic.Pitch (Step(..), Tuning(..), freq)
+import NeoMusic.Recording (chooseRegions, regionGroup)
 import NeoMusic.Signal
 
 type Name = String
@@ -97,9 +98,18 @@ data PitchIdentity
   | Percussion Int  -- ^ unpitched instrument mapped to this MIDI percussion key (0..127) on GM channel 10
   deriving (Eq, Show)
 
+-- | How a note of an instrument ends notes that are still ringing when it
+-- starts: a choke. A closed hi-hat ends an open one; a plucked string ends
+-- what was ringing on it. Declared on the note that ends the others.
+data Choke
+  = Choke Name   -- ^ every ringing note of that instrument
+  | ChokeGroup   -- ^ a ringing note of this same instrument that plays a recording of the same group (SFZ @group@): a string
+  deriving (Eq, Ord, Show)
+
 data Instrument = Instrument
   { tuning :: Tuning, timbre :: A.Voice, gain :: Double, pan :: Double, send :: Double
-  , pitchIdentity :: PitchIdentity }
+  , pitchIdentity :: PitchIdentity
+  , chokes :: [Choke] }
   deriving (Eq, Show)
 data Performance = Performance
   { bpm :: Double, instruments :: M.Map Name Instrument, mix :: A.Mix }
@@ -108,7 +118,7 @@ data BeatEvent = BeatEvent { onset :: Rational, instrument :: Name, event :: Eve
   deriving (Eq, Show)
 
 defaultInstrument :: Instrument
-defaultInstrument = Instrument (Tuning (440 * 2 ** (-9/12)) (2 ** (1/12))) (A.Classic A.pianoPatch) 1 0 0 Pitched
+defaultInstrument = Instrument (Tuning (440 * 2 ** (-9/12)) (2 ** (1/12))) (A.Classic A.pianoPatch) 1 0 0 Pitched []
 defaultPerformance :: Performance
 defaultPerformance = Performance 120 M.empty (A.defaultMix 44100)
 
@@ -558,6 +568,9 @@ validate performance score = do
     case pitchIdentity i of
       Percussion k -> unless (k >= 0 && k <= 127) (Left (context "percussion key must be within MIDI 0..127"))
       _ -> pure ()
+    forM_ (chokes i) $ \choke -> case choke of
+      Choke name' -> unless (M.member name' (instruments performance)) (Left (context ("chokes an undeclared instrument: " ++ name')))
+      ChokeGroup -> pure ()
   forM_ (lineNames score) $ \name ->
     unless (M.member name (instruments performance)) (Left ("unknown instrument: " ++ name))
   where
@@ -567,31 +580,79 @@ validate performance score = do
     lineNames (a :||: b) = lineNames a ++ lineNames b
     lineNames (Tempo _ s) = lineNames s
 
+-- | A pitch of an event as written, in Hz: its steps and its constant cents.
+eventFrequency :: Tuning -> Event -> Step -> Double
+eventFrequency t ev step = if constSteps == 0 then base else base * ratio t ** fromRational constSteps
+  where
+    (constSteps, constCents, _) = pitchParts (pitchShift ev)
+    base = freq t step * 2 ** (fromRational constCents / 1200)
+
+-- | The SFZ groups of the recordings an event plays: a guitar's string, where
+-- its map names one. A silent event has none.
+eventGroups :: Performance -> BeatEvent -> [Int]
+eventGroups performance e = sort (nub
+  [ g | step <- pitches (event e)
+      , let i = instruments performance M.! instrument e
+      , let hz = eventFrequency (tuning i) (event e) step
+      , (set, f) <- A.reaching (max 1e-3 (fromRational (dur (event e)))) (vel (event e)) hz (timbre i)
+      , r <- chooseRegions set 0 (vel (event e)) f, Just g <- [regionGroup r] ])
+
+-- | For each event, when it is choked: the onset, lag included, of the first
+-- later note whose instrument ends it ('chokes'), if that note starts while
+-- this one still rings, within its gate or its release. Rests and silent
+-- notes are never choked, and two notes written together never end each
+-- other, whatever their lags: a player's few milliseconds do not make one
+-- note come after another. Audio fades the note there, MIDI ends it there.
+chokeOnsets :: Performance -> Score -> [BeatEvent] -> Either String [Maybe Rational]
+chokeOnsets performance score es = mapM choked tagged
+  where
+    clock = timeMap score
+    seconds beats = performed clock beats * (60 / bpm performance)
+    start e = onset e + lag (event e)
+    tagged = [ (e, if null (pitches (event e)) || vel (event e) <= 0 then [] else eventGroups performance e) | e <- es ]
+    choked (e, groups) = pure (case [start w | (w, groups') <- tagged, ends e groups w groups'] of
+                                  [] -> Nothing
+                                  xs -> Just (minimum xs))
+    -- A note rings until its gate ends, and then for its release.
+    ringsUntil i e = seconds (start e + dur (event e) * gate (event e)) + A.voiceTail (timbre i)
+    ends e groups w groups' =
+      let i = instruments performance M.! instrument e
+          j = instruments performance M.! instrument w
+          wanted = Choke (instrument e) `elem` chokes j
+            || (ChokeGroup `elem` chokes j && instrument w == instrument e && any (`elem` groups) groups')
+      in wanted && onset w > onset e && seconds (start w) < ringsUntil i e
+
 -- | Beats become seconds here, once, for the whole score.
 render :: Performance -> Score -> Either String A.Timeline
 render performance score = do
   validate performance score
   (total,es) <- flatten score
+  chokedAt <- chokeOnsets performance score es
   let clock = timeMap score
-      seconds beats = performed clock beats * (60 / bpm performance)
+      seconds = beatSeconds performance score
   -- Constant pitch terms become frequency; strength is explicit. Only the
   -- varying parts reach the engine's per-sample path.
   ns <- sequence [ (\pitchMod -> A.Note (seconds (onset e + lag ev)) hz
                (seconds (onset e + lag ev + dur ev * gate ev) - seconds (onset e + lag ev))
-               (timbre i) (vel ev) (gain i) (pan i) (send i) (musical pitchMod) loud (Just (instrument e)))
+               (timbre i) (vel ev) (gain i) (pan i) (send i) (musical pitchMod) loud (Just (instrument e))
+               ((\c -> seconds c - seconds (onset e + lag ev)) <$> choke))
                  <$> pitchContour octavesPerStep soundingBeats varyingPitch
-           | e <- es, let ev = event e, let i = instruments performance M.! instrument e, step <- pitches ev
+           | (e, choke) <- zip es chokedAt, let ev = event e, let i = instruments performance M.! instrument e, step <- pitches ev
            , let octavesPerStep = logBase 2 (ratio (tuning i))
                  soundingBeats = fromRational (dur ev * gate ev)
-                 (constSteps, constCents, varyingPitch) = pitchParts (pitchShift ev)
+                 (_, _, varyingPitch) = pitchParts (pitchShift ev)
                  varyingLevel = level ev
-                 base = freq (tuning i) step * 2 ** (fromRational constCents / 1200)
-                 hz = if constSteps == 0 then base else base * ratio (tuning i) ** fromRational constSteps
+                 hz = eventFrequency (tuning i) ev step
                  loud = if varyingLevel == Const 1 then A.Flat 1 else musical (contour 0 soundingBeats varyingLevel)
                  musical = clockContour clock (onset e + lag ev) (dur ev * gate ev) ]
   unless (all (\v -> finite (A.start v) && positive (A.duration v) && positive (A.hz v)) ns
           && finite (seconds total)) (Left "score time or pitch cannot be represented in seconds and Hz")
   pure (A.Timeline (seconds total) ns)
+
+-- | Where a written beat falls in seconds: the one place the clock meets the
+-- tempo, shared by 'render' and anything that measures a render by beats.
+beatSeconds :: Performance -> Score -> Rational -> Double
+beatSeconds performance score beats = performed (timeMap score) beats * (60 / bpm performance)
 
 -- | Lower pitch to octaves without first dividing cents by the step size.
 -- A ratio of 1 has zero-sized steps, but cents still have their usual meaning.
@@ -676,3 +737,9 @@ writeAudioEncoded :: A.Dither -> Int -> FilePath -> Performance -> Score -> IO (
 writeAudioEncoded dither mp3Quality path performance score = do
   timeline <- either (ioError . userError) pure (render performance score)
   A.writeTimelineMixEncoded dither mp3Quality path (mix performance) timeline
+
+-- | The score as a seamless loop of its own length ('A.loopTimeline').
+writeAudioLoop :: A.Dither -> Int -> FilePath -> Performance -> Score -> IO A.Loop
+writeAudioLoop dither mp3Quality path performance score = do
+  timeline <- either (ioError . userError) pure (render performance score)
+  A.writeTimelineLoop dither mp3Quality path (mix performance) timeline

@@ -7,7 +7,7 @@
 -- take it answers to.
 module NeoMusic.Recording
   ( Recording(..), Region(..), SampleSet(..)
-  , readRecording, readSampleSet, parseSfz, findFile, chooseRegions, recordedPitch, missingRecording
+  , readRecording, readSampleSet, parseSfz, findFile, chooseRegions, chooseReleases, recordedPitch, recordingSeconds, missingRecording
   ) where
 
 import Control.Exception (IOException, try)
@@ -52,7 +52,10 @@ data Region = Region
   , regionLoop :: Maybe (Int, Int)        -- ^ loop start and end frames (inclusive)
   , regionSustainLoop :: Bool             -- ^ loop only until note-off
   , regionFixed :: Maybe Double           -- ^ @pitch_keytrack=0@: plays at this ratio of its recorded speed on every key
-  , regionOneShot :: Bool }               -- ^ @loop_mode=one_shot@: plays to its end, whenever the note ends
+  , regionOneShot :: Bool                 -- ^ @loop_mode=one_shot@: plays to its end, whenever the note ends
+  , regionGroup :: Maybe Int            -- ^ @group@: regions that are one thing, as a guitar's string is
+  , regionRelease :: Bool               -- ^ @trigger=release@: plays when a note in its key range ends, not when it starts
+  , regionDecay :: Double }             -- ^ @rt_decay@: a release falls this many dB per second its note was held
   deriving (Eq, Show)
 
 data SampleSet = SampleSet { setPath :: FilePath, setRegions :: [Region] } deriving (Eq, Show)
@@ -61,13 +64,27 @@ data SampleSet = SampleSet { setPath :: FilePath, setRegions :: [Region] } deriv
 recordedPitch :: Region -> Double
 recordedPitch r = 440 * 2 ** ((regionPitch r - 69) / 12)
 
+-- | How long a region's recording is, as recorded.
+recordingSeconds :: Region -> Double
+recordingSeconds r = fromIntegral (recordingFrames (regionRecording r)) / recordingRate (regionRecording r)
+
 -- | The regions that answer a note: its key (the pitch reaching the
 -- recordings at note-on, rounded), its velocity (0..1 as 1..127), and its take
 -- (how many times this pitch has played before). Velocity layers switch at
--- their boundaries, as in SFZ; regions with the same ranges all play.
+-- their boundaries, as in SFZ; regions with the same ranges all play. These
+-- are the regions that start with the note; 'chooseReleases' are those that
+-- answer its end.
 chooseRegions :: SampleSet -> Int -> Double -> Double -> [Region]
-chooseRegions set takeNumber vel hz =
-  [ r | r <- setRegions set
+chooseRegions set = answering set (not . regionRelease)
+
+-- | The regions with @trigger=release@ that answer a note's end, by the same
+-- key, velocity and take. A note with none simply has no release.
+chooseReleases :: SampleSet -> Int -> Double -> Double -> [Region]
+chooseReleases set = answering set regionRelease
+
+answering :: SampleSet -> (Region -> Bool) -> Int -> Double -> Double -> [Region]
+answering set wanted takeNumber vel hz =
+  [ r | r <- setRegions set, wanted r
       , let (lo, hi) = regionKeys r
             (vlo, vhi) = regionVelocities r
             (len, pos) = regionTake r
@@ -209,7 +226,8 @@ parseSfz text = do
   pure [M.unions [r, g, c] | (r, c, g) <- regions]
   where
     supported = ["sample", "default_path", "pitch_keycenter", "key", "lokey", "hikey", "lovel", "hivel"
-                , "pitch_keytrack", "tune", "volume", "loop_mode", "loop_start", "loop_end", "seq_length", "seq_position"]
+                , "pitch_keytrack", "tune", "volume", "loop_mode", "loop_start", "loop_end", "seq_length", "seq_position", "group"
+                , "trigger", "rt_decay"]
     -- Headers, and opcodes whose values run to the next opcode or header.
     tokens (_, raw) = Right (go (dropWhile isSpace (stripComment raw)))
     stripComment s = case breakOn "//" s of (a, _) -> a
@@ -274,6 +292,15 @@ regionShape ops = do
   pos <- maybe 1 round <$> number "seq_position"
   start <- fmap round <$> number "loop_start"
   end <- fmap round <$> number "loop_end"
+  group <- fmap round <$> number "group"
+  unless (maybe True (>= 0) group) (Left "group must be nonnegative")
+  release <- case get "trigger" of
+    Nothing -> Right False
+    Just t | t == "attack" -> Right False
+           | t `elem` ["release", "release_key"] -> Right True
+           | otherwise -> Left ("unsupported trigger " ++ t)
+  decay <- fromMaybe 0 <$> number "rt_decay"
+  unless (nonNegative decay) (Left "rt_decay must be nonnegative")
   mode <- case get "loop_mode" of
     Nothing -> Right Nothing
     Just m | m `elem` ["no_loop", "one_shot", "loop_continuous", "loop_sustain"] -> Right (Just m)
@@ -292,7 +319,10 @@ regionShape ops = do
         valid (s, e) = s >= 0 && e > s && e < recordingFrames recording
     in Region recording (fromIntegral centre - tune / 100) (lo, hi) (vlo, vhi) (10 ** (volume / 20)) (len, pos)
          (if looping then mfilter valid points else Nothing) (mode == Just "loop_sustain")
-         (if track == 0 then Just (2 ** (tune / 1200)) else Nothing) (mode == Just "one_shot")
+         (if track == 0 then Just (2 ** (tune / 1200)) else Nothing) (mode == Just "one_shot") group release decay
+
+nonNegative :: Double -> Bool
+nonNegative x = not (isNaN x || isInfinite x) && x >= 0
 
 readNumber :: String -> String -> Either String Double
 readNumber k s = case reads s :: [(Double, String)] of

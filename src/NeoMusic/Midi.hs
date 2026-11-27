@@ -26,7 +26,10 @@ midi :: Performance -> Score -> Either String BL.ByteString
 midi perf score = do
   validate perf score
   (total,es) <- flatten score
-  let names = nub [instrument e | e <- es]
+  -- A choked note ends where the note that ends it starts.
+  chokedAt <- chokeOnsets perf score es
+  let tagged = zip es chokedAt
+      names = nub [instrument e | e <- es]
       -- A note sounds until onset + dur * gate, which may pass the score's end.
       release e = onset e + dur (event e) * gate (event e)
   -- The written rhythm sets the resolution; curves are sampled every 1/64
@@ -44,10 +47,10 @@ midi perf score = do
   unless (division <= 32767) (Left "exact rhythm needs MIDI resolution above 32767 ticks/quarter")
   -- Rounded lags are on the grid, so the lagged breaks need no finer one.
   changes <- tempoChangesWith lagOf perf score
-  lanes <- concat <$> mapM (instrumentLanes lagOf es) names
+  lanes <- concat <$> mapM (instrumentLanes lagOf tagged) names
   unless (length lanes <= 15) (Left "MIDI needs more than 15 pitched channels for instruments, overlapping unisons and curved notes")
   pitchedTracks <- mapM (makeTrack ticks end) (zip lanes ([0..8]++[10..15]))
-  drums <- concat <$> mapM (percussionNotes lagOf es) names
+  drums <- concat <$> mapM (percussionNotes lagOf tagged) names
   drumTracks <- if null drums then pure [] else (:[]) <$> makeDrumTrack ticks end (retrigger (sortOn noteOn drums))
   let tracks = pitchedTracks ++ drumTracks
   conductor <- track (ticks end) [(ticks at, [0xff,0x51,3] ++ bytes3 micros) | (at, micros) <- changes]
@@ -61,7 +64,7 @@ midi perf score = do
         Unpitched -> Left "unpitched instruments need an explicit MIDI percussion mapping"
         Percussion _ -> pure []
         Pitched -> do
-          notes <- concat <$> mapM (convert lagOf i) [e | e <- es, instrument e == name]
+          notes <- concat <$> mapM (convert lagOf i) [pair | pair@(e, _) <- es, instrument e == name]
           -- A separate channel prevents one unison's note-off cutting another
           -- short, and pitch bend and expression act on a whole channel, so a
           -- curved note shares its channel only with notes that overlap it under
@@ -71,10 +74,13 @@ midi perf score = do
       i <- maybe (Left "missing instrument") Right (M.lookup name (instruments perf))
       case pitchIdentity i of
         Percussion key -> pure
-          [ MidiNote on (on + dur (event e) * gate (event e)) key (max 1 (round (127 * vel (event e)))) (event e)
-          | e <- es, instrument e == name, not (null (pitches (event e))), vel (event e) > 0
+          [ MidiNote on (ended lagOf e c) key (max 1 (round (127 * vel (event e)))) (event e)
+          | (e, c) <- es, instrument e == name, not (null (pitches (event e))), vel (event e) > 0
           , let on = onset e + lagOf e ]
         _ -> pure []
+    -- A note ends at its own release, lag included, or where a note of an
+    -- instrument that chokes it starts, if that is sooner.
+    ended lagOf e c = foldr min (onset e + lagOf e + dur (event e) * gate (event e)) c
     -- On GM channel 10 (index 9), retrigger a repeated drum key cleanly before the new hit.
     retrigger [] = []
     retrigger (n0 : more) =
@@ -124,10 +130,10 @@ midi perf score = do
           thd (_, _, x) = x
           resets = [(ticks (noteOff n), 1, [0xe0+channel, 0, 64]), (ticks (noteOff n), 1, [0xb0+channel, 11, 127])]
       in dedupe bendsAt ++ (if varyingLevel n == Const 1 then [] else dedupe exprAt) ++ resets
-    convert lagOf i e = do
+    convert lagOf i (e, c) = do
       ps <- mapM (midiPitch (tuning i)) (pitches (event e))
       let on = onset e + lagOf e
-      pure [ MidiNote on (on + dur (event e)*gate (event e)) p (max 1 (round (127 * vel (event e)))) (event e)
+      pure [ MidiNote on (ended lagOf e c) p (max 1 (round (127 * vel (event e)))) (event e)
            | p <- ps, vel (event e) > 0]
 
 -- | One sounding note on its way into a track.

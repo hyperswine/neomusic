@@ -5,9 +5,9 @@
     "url": "https://codeload.github.com/sfzinstruments/SalamanderGrandPiano/tar.gz/3382bf9496bba2486f5ab0de55a264d1dfc38404",
     "sha256": "f36bef84632067387909ba03064daee6e81afdea3f93526c4ee56a22e12613ba",
     "revision": "3382bf9496bba2486f5ab0de55a264d1dfc38404",
-    "sample_count": 480,
+    "sample_count": 641,
     "license": "CC-BY-3.0",
-    "credit": "Alexander Holm; SFZ reconstruction by kinwie; retuned edition by Markus Fiedler (natural tuning used here)"
+    "credit": "Alexander Holm; SFZ reconstruction by kinwie; retuned edition by Markus Fiedler (natural tuning used here). 480 sustain recordings, 134 release (key noise and string resonance) and 4 pedal"
   },
   {
     "id": "meta-steel-guitar",

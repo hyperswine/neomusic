@@ -15,7 +15,9 @@ import System.Directory (createDirectoryIfMissing)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Control.Exception (evaluate)
+import Control.Monad (forM_)
 import qualified NeoMusic.Pitch as A
+import NeoMusic.Recording (Recording(..), Region(..), SampleSet(..))
 import NeoMusic.Score
 import NeoMusic.Language
 import NeoMusic.Midi
@@ -1076,6 +1078,90 @@ scoreGroup = Group "NeoMusic score and views"
       reversed <- evalEither (render perf (reverseScore (reverseScore migrated)))
       expected <- evalEither (render perf migrated)
       sort (map show (A.notes reversed)) === sort (map show (A.notes expected)))
+  , ("an instrument's choke ends the notes it names when it plays", withTests 1 $ property $ do
+      -- An open hat that rings, a closed hat that ends it.
+      let open = defaultInstrument {timbre = A.Gain (A.adsr 0.001 0 1 0.06) A.Noise, pitchIdentity = Percussion 46}
+          closed = defaultInstrument {timbre = A.Noise, pitchIdentity = Percussion 42, chokes = [Choke "open"]}
+          p = defaultPerformance {bpm = 60, instruments = M.fromList [("open", open), ("closed", closed)]}
+          music = Line "open" (hit [0] 2 0.8 <> hit [0] 1 0.8 <> hit [0] 1 0.8)
+             :||: Line "closed" (rest <> hit [0] 1 0.5 <> rest <> hit [0] 1 0.5)
+      (_, es) <- evalEither (flatten music)
+      -- The closed hats at beats 1 and 3 end the open hats then ringing (the second is in its
+      -- release); a hat is never ended by one that starts at the same instant, nor ends itself.
+      chokedAt <- evalEither (chokeOnsets p music es)
+      chokedAt === [Just 1, Just 3, Nothing, Nothing, Nothing, Nothing, Nothing]
+      timeline <- evalEither (render p music)
+      map A.noteChoked (A.notes timeline) === [Just 1, Just 1, Nothing, Nothing, Nothing]
+      -- MIDI ends the notes there too: 0x89 is the note-off, a tick a beat.
+      bytes <- evalEither (midi p music)
+      assert (BS.pack [0,0x99,46,102,1,0x89,46,0,0,0x99,42,64,1,0x89,42,0,0,0x99,46,102,1,0x89,46,0] `BS.isInfixOf` BL.toStrict bytes)
+      assert (not (BS.pack [1,0x99,42,64,1,0x89,46,0] `BS.isInfixOf` BL.toStrict bytes))
+      -- Unchoked, the first open hat sounds its full two beats: the closed hat sounds inside them.
+      plain <- evalEither (midi p {instruments = M.insert "closed" closed {chokes = []} (instruments p)} music)
+      assert (BS.pack [0,0x99,46,102,1,0x99,42,64,1,0x89,46,0,0,0x89,42,0,0,0x99,46,102] `BS.isInfixOf` BL.toStrict plain)
+      -- Notes written together never end each other, even when the player's lags put a
+      -- closed hat a few milliseconds after the open one: that one does nothing, and the
+      -- open hat lasts to the closed hat on the next beat.
+      let together = addLag (1/96) (hit [0] 2 0.8)
+          both' = Line "open" (together <> hit [0] 1 0.8)
+             :||: Line "closed" (addLag (1/48) (hit [0] 1 0.5) <> hit [0] 1 0.5)
+      (_, togetherEs) <- evalEither (flatten both')
+      writtenTogether <- evalEither (chokeOnsets p both' togetherEs)
+      writtenTogether === [Just 1, Nothing, Nothing, Nothing]
+      -- A note a player sounds late ends late too: its lag is part of where it ends. The
+      -- sixteenth makes a quarter beat a tick: the second note sounds a tick late and ends
+      -- a tick late (on at 2, off at 6), not at its written end (5).
+      lagged <- evalEither (midi perf (Line "right" (hit [0] (1/4) 0.8 <> addLag (1/4) (hit [0] 1 0.8))))
+      assert (BS.pack [0,0x90,60,102,1,0x80,60,0,1,0x90,60,102,4,0x80,60,0] `BS.isInfixOf` BL.toStrict lagged))
+  , ("mono strings ends a note when its string is played again", withTests 1 $ property $ do
+      -- A made-up instrument of two strings, five keys each, named by the SFZ group.
+      let tone = Recording "memory" 8000 800 Nothing [VU.fromList (replicate 800 (0.5 :: Float))]
+          region lo hi g = Region tone (fromIntegral lo) (lo, hi) (1, 127) 1 (1, 1) Nothing False Nothing False (Just g) False 0
+          strings = A.Gain (A.adsr 0.001 0 1 0.5) (A.Sampled (SampleSet "strings" [region 60 64 1, region 65 69 2]))
+          guitar = defaultInstrument {timbre = strings}
+          p = perf {bpm = 60, instruments = M.singleton "right" guitar {chokes = [ChokeGroup]}}
+          music = Line "right" (hit [0] 2 0.8 <> hit [2] 2 0.8 <> hit [7] 2 0.8 <> hit [0] 2 0.8)
+      (_, es) <- evalEither (flatten music)
+      -- The second note is the first one's string and comes within its release; the third is
+      -- another string; the fourth comes after the second has rung out.
+      chokedAt <- evalEither (chokeOnsets p music es)
+      chokedAt === [Just 2, Nothing, Nothing, Nothing]
+      -- Nothing chokes without the declaration, and a voice with no recordings has no strings.
+      undeclared <- evalEither (chokeOnsets p {instruments = M.singleton "right" guitar} music es)
+      undeclared === [Nothing, Nothing, Nothing, Nothing]
+      let synth = perf {instruments = M.singleton "right" defaultInstrument {chokes = [ChokeGroup]}}
+      noStrings <- evalEither (chokeOnsets synth music es)
+      noStrings === [Nothing, Nothing, Nothing, Nothing])
+  , ("choke and mono strings are declared on the instrument that ends notes", withTests 1 $ property $ do
+      doc <- evalEither (parseDocument (header ++ "instrument open = noiseSweep pitch 46\ninstrument pedal = noiseSweep pitch 44\ninstrument closed = noiseSweep pitch 42 choke open,pedal\ninstrument nylon = sine mono strings\nclosed: 0\n"))
+      let is = instruments (performance doc)
+      map chokes [is M.! "open", is M.! "pedal", is M.! "closed", is M.! "nylon"] === [[], [], [Choke "open", Choke "pedal"], [ChokeGroup]]
+      both <- evalEither (parseDocument (header ++ "instrument a = sine\ninstrument b = sine choke a mono strings\nb: 0\n"))
+      chokes (instruments (performance both) M.! "b") === [ChokeGroup, Choke "a"]
+      -- A name that is not an instrument, an empty name, a repeated attribute, or another thing to be mono.
+      forM_ [ "instrument c = sine choke nosuch\nc: 0\n", "instrument c = sine choke\n", "instrument c = sine choke a,\n"
+             , "instrument c = sine choke a choke b\n", "instrument c = sine mono\n", "instrument c = sine mono hands\n"
+             , "instrument c = sine mono strings mono strings\n" ]
+        (assert . isLeft . parseDocument . (header ++)))
+  , ("releases are a source beside sampled, named like a recording", withTests 1 $ property $ do
+      let tone = Recording "held.wav" 8000 800 Nothing [VU.fromList (replicate 800 (0.5 :: Float))]
+          sustain = Region tone 60 (60, 60) (1, 127) 1 (1, 1) Nothing False Nothing False Nothing False 0
+          release = Region tone 60 (60, 60) (1, 127) 0.1 (1, 1) Nothing False Nothing False Nothing True 6
+          set = SampleSet "inst.sfz" [sustain, release]
+          assets = Assets {sampleSets = M.singleton "inst.sfz" set, rooms = M.empty}
+      -- The document names it with its recordings, and it sits in the voice where written.
+      documentAssets "sound d = sampled \"inst.sfz\" + releases \"inst.sfz\"\n" === Right (["inst.sfz"], [])
+      sounds <- evalEither (parseSoundsWith assets "sound d = gain 0.5 (sampled \"inst.sfz\") + releases \"inst.sfz\"")
+      sounds M.! "d" === A.Gain (A.K 0.5) (A.Sampled set) A.:& A.Releases set
+      -- Alone it is a sound; shapers act on it.
+      only <- evalEither (parseSoundsWith assets "sound r = gain 2 (releases \"inst.sfz\")")
+      only M.! "r" === A.Gain (A.K 2) (A.Releases set)
+      -- Not a sound if the file has no release regions, or is not loaded; and not a name.
+      let plain = Assets {sampleSets = M.singleton "p.sfz" (SampleSet "p.sfz" [sustain]), rooms = M.empty}
+      assert (isLeft (parseSoundsWith plain "sound r = releases \"p.sfz\""))
+      assert (isLeft (parseSoundsWith noAssets "sound r = releases \"inst.sfz\""))
+      assert (isLeft (parseSoundsWith assets "sound releases = sine"))
+      assert (isLeft (parseSoundsWith assets "sound r = release \"inst.sfz\"")))
   , ("LilyPond golden views", withTests 1 $ property $ do
       mapM_ (\name -> do
         source <- evalIO (readFile ("examples/neomusic/"++name++".neomusic"))

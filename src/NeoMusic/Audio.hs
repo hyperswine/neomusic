@@ -3,7 +3,7 @@
 -- beats, scores or pieces. Every front end lowers to a 'Timeline' first.
 module NeoMusic.Audio
   ( -- * Voices
-    Voice(..), validVoice, percussive, expandClassic
+    Voice(..), validVoice, percussive, expandClassic, voiceTail, reaching
   , Recording, SampleSet, Room(..)
     -- * Patches
   , Wave(..), Osc(..), Patch(..), validPatch
@@ -15,8 +15,9 @@ module NeoMusic.Audio
   , Note(..), Timeline(..), Contour(..), ClockSegment(..), note, contourAt, contourBounds
     -- * Mixing and export
   , Reverb(..), Mix(..), noReverb, hall, defaultMix, validMix
-  , takeNumbers, noteTail
-  , renderTimelineMix, renderTimelinePremaster, writeTimelineMix, writeTimelineMixWith, writeTimelineMixEncoded
+  , takeNumbers, noteTail, chokeTime, Planned(..), planned, mixNotes, partStems, convolve, convolveTwo
+  , renderTimelineMix, renderTimelinePremaster, partStemName, writeTimelineMix, writeTimelineMixWith, writeTimelineMixEncoded
+  , Loop(..), loopTimeline, writeTimelineLoop
   , pcmWav, pcmWavBits, pcmWavWith, pcmWavStream
   , Dither (..), defaultDither, tpdfNoise, exportAs, exportAsWith, exportStream, exportStreamWith
   , encoderArgs, audioExtensions
@@ -41,7 +42,7 @@ import System.IO.Temp (withSystemTempFile)
 import System.Process (CreateProcess (std_in), StdStream (..), callProcess, createProcess, proc, waitForProcess)
 import Data.Bits ((.&.), (.|.), countTrailingZeros)
 import qualified Data.Map.Strict as M
-import NeoMusic.Recording (Recording (..), Region (..), SampleSet (..), chooseRegions, recordedPitch)
+import NeoMusic.Recording (Recording (..), Region (..), SampleSet (..), chooseRegions, chooseReleases, recordedPitch, recordingSeconds)
 
 data Wave = SineWave | SawWave | SquareWave | TriangleWave | NoiseWave deriving (Eq, Show)
 
@@ -281,12 +282,23 @@ data Note = Note
   , velocity :: Double, gain :: Double, pan :: Double, send :: Double
   , pitchMod :: Contour, loudness :: Contour
   , notePart :: Maybe String -- ^ Stable source instrument; Nothing is the anonymous timeline lane.
+  , noteChoked :: Maybe Double -- ^ Seconds after its start when another note ends it (an instrument's choke), over 'chokeTime'; 'Nothing' never.
   }
   deriving (Eq, Show)
 
 -- | A note that doesn't vary.
 note :: Double -> Double -> Double -> Voice -> Double -> Double -> Double -> Double -> Note
-note t f d p v g pn s = Note t f d p v g pn s (Flat 0) (Flat 1) Nothing
+note t f d p v g pn s = Note t f d p v g pn s (Flat 0) (Flat 1) Nothing Nothing
+
+-- | How long a choked note takes to fade: a hand on a cymbal, a finger stopping a string.
+chokeTime :: Double
+chokeTime = 0.02
+
+-- | 1 until a note is choked, then a linear fade to 0 over 'chokeTime'.
+chokedFade :: Maybe Double -> Double -> Double
+chokedFade Nothing _ = 1
+chokedFade (Just c) t | t <= c = 1
+                      | otherwise = max 0 (1 - (t - c) / chokeTime)
 
 contourAt :: Contour -> Double -> Double
 contourAt c u = case c of
@@ -375,6 +387,7 @@ data Voice
   | Voice :& Voice                 -- ^ mixed
   | Classic Patch                  -- ^ the subtractive voice: see 'expandClassic'
   | Sampled SampleSet              -- ^ recordings, chosen by pitch, velocity and take
+  | Releases SampleSet             -- ^ the recordings that answer a note's end (@trigger=release@), played from note-off
   deriving (Eq, Show)
 infixl 6 :&
 
@@ -428,12 +441,17 @@ validVoice voice = busShape voice >> case voice of
     validVoice v
   a :& b -> validVoice a >> validVoice b
   Classic p -> validPatch p
-  Sampled set -> do
-    unless (not (null (setRegions set))) (Left (setPath set ++ ": no regions"))
-    forM_ (setRegions set) $ \r -> let recording = regionRecording r in
-      unless (length (recordingAudio recording) `elem` [1, 2])
-        (Left (recordingPath recording ++ ": a recording must be mono or stereo"))
-  where modOk m = unless (validMod m) (Left "voice modulations need finite values and positive times")
+  Sampled set -> recorded set
+  Releases set -> do
+    unless (any regionRelease (setRegions set)) (Left (setPath set ++ ": no regions with trigger=release"))
+    recorded set
+  where
+    modOk m = unless (validMod m) (Left "voice modulations need finite values and positive times")
+    recorded set = do
+      unless (not (null (setRegions set))) (Left (setPath set ++ ": no regions"))
+      forM_ (setRegions set) $ \r -> let recording = regionRecording r in
+        unless (length (recordingAudio recording) `elem` [1, 2])
+          (Left (recordingPath recording ++ ": a recording must be mono or stereo"))
 
 -- | Whether a voice sums its instrument's notes somewhere ('Bus').
 hasBus :: Voice -> Bool
@@ -510,6 +528,7 @@ percussive voice = case voice of
   a :& b -> percussive a && percussive b
   Classic p -> percussive (expandClassic p)
   Sampled _ -> False
+  Releases _ -> False
 
 -- | How long a voice sounds after note-off. A gain that falls silent (its
 -- envelope released) ends everything under it; otherwise the longest release
@@ -539,6 +558,8 @@ ringing voice = case voice of
   a :& b -> max (ringing a) (ringing b)
   Classic p -> releaseOf (amp p)
   Plucked decayTime _ -> decayTime
+  -- What a release can play after note-off: its recording's whole length.
+  Releases set -> maximum (0 : [recordingSeconds r | r <- setRegions set, regionRelease r])
   _ -> 0
 
 -- | Seconds after note-off by which a modulation is certainly zero: a release
@@ -586,13 +607,12 @@ noteRinging takeNumber v = go (noteOnFrequency v) falls (sound v)
       a :& b -> max (go f slow a) (go f slow b)
       Classic p -> releaseOf (amp p)
       Plucked decayTime _ -> decayTime
+      -- A release starts at note-off and plays its recording whole.
+      Releases set -> maximum (0 : [seconds' r f | r <- chooseReleases set takeNumber vel f])
       _ -> 0
-    seconds' r f =
-      let recording = regionRecording r
-          whole = fromIntegral (recordingFrames recording) / recordingRate recording
-      in case regionFixed r of
-           Just ratio -> whole / ratio
-           Nothing -> whole * recordedPitch r / f
+    seconds' r f = case regionFixed r of
+      Just ratio -> recordingSeconds r / ratio
+      Nothing -> recordingSeconds r * recordedPitch r / f
 
 -- | 'voiceTail' for one note.
 noteTail :: Int -> Note -> Double
@@ -751,7 +771,24 @@ renderTimelineMix mix timeline = do
 -- function: @'renderTimelineMix'@ is @'VU.map'@ of it over both channels.
 -- Export applies it while writing, so the mastered copy is never held.
 renderTimelinePremaster :: Mix -> Timeline -> Either String (VU.Vector Double, VU.Vector Double, Double -> Double)
-renderTimelinePremaster mix (Timeline total ns) = do
+renderTimelinePremaster mix timeline = do
+  plan <- planned mix timeline
+  let (outL, outR) = mixNotes (reverbWet False mix plan) plan (plannedNotes plan)
+  -- The master stage maps finite samples to finite samples, so checking its
+  -- input is the same as checking its output.
+  when (VU.any (not . finite) outL || VU.any (not . finite) outR) (Left "synthesis produced a nonfinite sample")
+  pure (outL, outR, master mix outL outR)
+
+-- | A timeline with 'renderTimelinePremaster''s checks done: its rate, its
+-- length in samples, and every note with the seed and take it has in the whole
+-- timeline, and the room at that rate. A mix and its stems share one, so they
+-- see the same numbers and resample the room once.
+data Planned = Planned
+  { plannedRate :: Double, plannedFrames :: Int, plannedNotes :: [(Word32, Int, Note)]
+  , plannedRoom :: Maybe [VU.Vector Double] }
+
+planned :: Mix -> Timeline -> Either String Planned
+planned mix (Timeline total ns) = do
   unless (nonNegative total) (Left "timeline length must be finite and nonnegative")
   forM_ ns $ \v -> do
     unless (nonNegative (start v) && positive (duration v) && positive (hz v)
@@ -759,10 +796,10 @@ renderTimelinePremaster mix (Timeline total ns) = do
             && finite (pan v) && abs (pan v) <= 1) (Left "invalid timeline note")
     unless (validContour (pitchMod v) && validContour (loudness v) && fst (contourBounds (loudness v)) >= 0)
       (Left "invalid note curve")
+    unless (maybe True nonNegative (noteChoked v)) (Left "a note cannot be choked before it starts")
     validVoice (sound v)
   let rate = mixRate mix
       fr = fromIntegral rate :: Double
-      rv = mixReverb mix
   validMix mix
   let highest v = hz v * 2 ** max 0 (snd (contourBounds (pitchMod v)))
   unless (all ((< fr / 2) . highest) ns) (Left "pitch reaches Nyquist frequency")
@@ -773,29 +810,99 @@ renderTimelinePremaster mix (Timeline total ns) = do
   forM_ (zip takes ns) $ \(k, v) -> forM_ (reaching (duration v) (velocity v) (noteOnFrequency v) (sound v)) $ \(set, f) ->
     when (null (chooseRegions set k (velocity v) f)) (Left (setPath set ++ ": nothing recorded for key "
       ++ show (round (69 + 12 * logBase 2 (f / 440)) :: Int) ++ " at velocity " ++ show (max 1 (round (velocity v * 127)) :: Int)))
-  let len = ceiling (end * fr) :: Int
-      (outL, outR) = runST $ do
-        left <- MV.replicate len 0
-        right <- MV.replicate len 0
-        sends <- MV.replicate len 0
-        let numbered = zip3 [1 ..] takes ns
-        forM_ numbered $ \(seed, k, v) -> unless (hasBus (sound v)) (renderNote fr seed k v left right sends)
-        forM_ (busGroups numbered) $ \notesOfBus -> renderBus fr notesOfBus left right sends
-        sendBus <- VU.unsafeFreeze sends
-        let reverbOn = wet rv > 0 || maybe False ((> 0) . roomWet) (mixRoom mix)
-        -- The wet signal is added into the dry buffers in place.
-        when reverbOn $ do
-          let (wetL, wetR) = case mixRoom mix of
-                Nothing -> freeverb fr rv sendBus
-                Just room -> roomReverb fr room sendBus
-          forM_ [0 .. len - 1] $ \i -> do
-            addTo left i (VU.unsafeIndex wetL i)
-            addTo right i (VU.unsafeIndex wetR i)
-        (,) <$> VU.unsafeFreeze left <*> VU.unsafeFreeze right
-  -- The master stage maps finite samples to finite samples, so checking its
-  -- input is the same as checking its output.
-  when (VU.any (not . finite) outL || VU.any (not . finite) outR) (Left "synthesis produced a nonfinite sample")
-  pure (outL, outR, master mix outL outR)
+  pure (Planned fr (ceiling (end * fr)) (zip3 [1 ..] takes ns) (roomAt fr <$> mixRoom mix))
+
+-- | The mix's reverb as a function of its send bus, when it has one. A stereo
+-- room's two channels share each block's transforms ('roomReverbPaired') when
+-- @paired@: the same convolution to rounding, in half the transforms, for
+-- stems, where a mix's own arithmetic need not be kept.
+reverbWet :: Bool -> Mix -> Planned -> Maybe (VU.Vector Double -> (VU.Vector Double, VU.Vector Double))
+reverbWet paired mix plan
+  | not reverbOn = Nothing
+  | otherwise = Just $ case mixRoom mix of
+      Nothing -> freeverb (plannedRate plan) rv
+      Just room -> (if paired then roomReverbPaired else roomReverb) (plannedRate plan) room (maybe [] id (plannedRoom plan))
+  where
+    rv = mixReverb mix
+    reverbOn = wet rv > 0 || maybe False ((> 0) . roomWet) (mixRoom mix)
+
+-- | Numbered notes into the planned stereo mix, with its reverb.
+mixNotes :: Maybe (VU.Vector Double -> (VU.Vector Double, VU.Vector Double)) -> Planned -> [(Word32, Int, Note)]
+         -> (VU.Vector Double, VU.Vector Double)
+mixNotes reverb plan numbered = runST $ do
+  let fr = plannedRate plan
+      len = plannedFrames plan
+  left <- MV.replicate len 0
+  right <- MV.replicate len 0
+  sends <- MV.replicate len 0
+  forM_ numbered $ \(seed, k, v) -> unless (hasBus (sound v)) (renderNote fr seed k v left right sends)
+  forM_ (busGroups numbered) $ \notesOfBus -> renderBus fr notesOfBus left right sends
+  sendBus <- VU.unsafeFreeze sends
+  -- The wet signal is added into the dry buffers in place. Nothing sent, nothing wet.
+  case reverb of
+    Just toWet | not (VU.all (== 0) sendBus) -> do
+      let (wetL, wetR) = toWet sendBus
+      forM_ [0 .. len - 1] $ \i -> do
+        addTo left i (VU.unsafeIndex wetL i)
+        addTo right i (VU.unsafeIndex wetR i)
+    _ -> pure ()
+  (,) <$> VU.unsafeFreeze left <*> VU.unsafeFreeze right
+
+-- | The part a note belongs to, as 'partStems' names its stem: the
+-- instrument's name, and @""@ for a note with none.
+partStemName :: Note -> String
+partStemName = maybe "" id . notePart
+
+-- | The premaster mix one part at a time, in the order the parts first play:
+-- each part's notes with its share of the reverb. Added together, the stems
+-- are the premaster mix (to rounding, and exactly unless two parts share a
+-- driven bus): notes keep the numbers, and so the noise and takes, they have
+-- in the whole timeline. Each stem exists only while its consumer holds it,
+-- so the parts can be measured one at a time. The checks are the caller's, as
+-- for the whole mix.
+partStems :: Mix -> Timeline -> Either String [(String, VU.Vector Double, VU.Vector Double)]
+partStems mix timeline = do
+  plan <- planned mix timeline
+  let reverb = reverbWet True mix plan
+      names = foldr (\(_, _, v) seen -> partStemName v : filter (/= partStemName v) seen) [] (plannedNotes plan)
+      stems [] = []
+      stems (name : more) =
+        let (l, r) = mixNotes reverb plan [x | x@(_, _, v) <- plannedNotes plan, partStemName v == name]
+        in (name, l, r) : stems more
+  pure (stems names)
+
+-- | A seamless loop of the score's own length: everything that rings past its
+-- last beat (releases and the room) is added to the start instead of being cut
+-- off, and the result is mastered as a whole. 'loopWrapped' is how many
+-- seconds went around, and 'loopEdgeDb' the RMS level in dBFS of the loop's
+-- first and last second as mastered, which a listener hears joined.
+data Loop = Loop
+  { loopLeft :: VU.Vector Double, loopRight :: VU.Vector Double
+  , loopSeconds :: Double, loopWrapped :: Double, loopEdgeDb :: (Double, Double) }
+  deriving (Eq, Show)
+
+-- | The room is given the whole ring it needs; otherwise its end would be
+-- lost rather than wrapped.
+loopTimeline :: Mix -> Timeline -> Either String Loop
+loopTimeline mix timeline = do
+  let room = maybe 0 (\r -> fromIntegral (recordingFrames (roomImpulse r)) / recordingRate (roomImpulse r)) (mixRoom mix)
+  (l, r, _) <- renderTimelinePremaster mix {mixTail = max (mixTail mix) room} timeline
+  let fr = mixRate mix
+      n = round (seconds timeline * fromIntegral fr) :: Int
+  unless (n > 0 && n <= VU.length l) (Left "a loop needs a score at least one sample long")
+  let around v = VU.generate n (\i -> sum [VU.unsafeIndex v j | j <- [i, i + n .. VU.length v - 1]])
+      out = master mix l' r'
+      l' = around l
+      r' = around r
+      ml = VU.map out l'
+      mr = VU.map out r'
+      -- Both channels together, as mastered, over the loop's first and last second (the
+      -- whole loop if shorter).
+      second = min n fr
+      level from = 10 * logBase 10 ((VU.sum (VU.map (^ (2 :: Int)) (VU.slice from second ml))
+                                     + VU.sum (VU.map (^ (2 :: Int)) (VU.slice from second mr))) / fromIntegral (2 * second))
+  pure (Loop ml mr (fromIntegral n / fromIntegral fr)
+             (fromIntegral (VU.length l - n) / fromIntegral fr) (level 0, level (n - second)))
 
 type Buffer s = MV.MVector s Double
 
@@ -835,8 +942,9 @@ noteOnFrequency v
   | pitchMod v == Flat 0 = hz v
   | otherwise = hz v * 2 ** contourAt (pitchMod v) 0
 
--- | Every recorded instrument in a voice, with the frequency reaching it at
--- note-on (through the bends and unison copies above it).
+-- | Every 'Sampled' instrument in a voice, with the frequency reaching it at
+-- note-on (through the bends and unison copies above it). 'Releases' are not
+-- listed: a note may have no release recorded for it.
 reaching :: Double -> Double -> Double -> Voice -> [(SampleSet, Double)]
 reaching gate vel = go
   where
@@ -870,8 +978,9 @@ renderSynth fr seed v p left right sends = do
       table = VU.fromList (map fst voices)
       nv = VU.length table
   phases <- VU.thaw (VU.fromList (map snd voices))
-  let (i0, i1) = sampleRange fr (MV.length left) (start v) (start v + duration v + voiceTail (Classic p))
-      fade = declick (releaseOf (amp p) == 0) (duration v)
+  -- A choke ends the note early, faded over 'chokeTime'.
+  let cut = maybe id (\c -> min (start v + c + chokeTime)) (noteChoked v)
+      (i0, i1) = sampleRange fr (MV.length left) (start v) (cut (start v + duration v + voiceTail (Classic p)))
       (gl, gr) = panGains (pan v)
       -- The patch's modulations, compiled for this note's note-off and velocity.
       ampAt = compileMod (duration v) (velocity v) (amp p)
@@ -884,6 +993,7 @@ renderSynth fr seed v p left right sends = do
       lowpassOn = case cutoff p of
         K c -> 261.63 * 2 ** c < 0.45 * fr
         _ -> True
+      fade t = chokedFade (noteChoked v) t * declick (releaseOf (amp p) == 0) (duration v) t
       pitchCurved = pitchMod v /= Flat 0
       kq = max 0.05 (sqrt 2 * (1 - resonance p))
       hpG = tan (pi * min (0.45 * fr) (highpass p) / fr)
@@ -953,10 +1063,12 @@ data Node s
   | NInput !(VU.Vector Double) !(VU.Vector Double) !(MV.MVector s Int)  -- a bus's summed notes, and how far in
 
 -- | One recording playing: its channels, how far to move per sample per Hz
--- reaching it, its gain and loop, and the playback position in frames.
+-- reaching it, its gain and loop, when it starts ('Nothing' with the note, or
+-- a number of seconds after note-on for a release), and the playback position.
 data Playing s = Playing
   { playChannels :: [VU.Vector Float], playStep :: !Double, playGain :: !Double
-  , playLoop :: !(Maybe (Int, Int)), playSustainLoop :: !Bool, playPosition :: !(MV.MVector s Double) }
+  , playLoop :: !(Maybe (Int, Int)), playSustainLoop :: !Bool, playPosition :: !(MV.MVector s Double)
+  , playAt :: !(Maybe Double) }
 -- | A filter's cutoff: fixed (its tan-warped gain, computed once) or moving.
 data Coefficient = Fixed !Double | Moving !Prepared !Bool
 
@@ -1115,18 +1227,23 @@ compileVoice fr gate vel seed takeNumber rng seeds onBus = build
       a :& b -> NAdd <$> build phase f0 a <*> build phase f0 b
       Classic p -> build phase f0 (expandClassic p)
       Sampled set -> do
-        let regions = chooseRegions set takeNumber vel f0
-        playing <- forM regions $ \r -> do
-          position <- MV.replicate 1 0
-          let recording = regionRecording r
-              -- Per sample per Hz: a region that follows the key is at its own
-              -- speed at its recorded pitch; a fixed one, at the note's pitch.
-              step = case regionFixed r of
-                Nothing -> recordingRate recording / (fr * recordedPitch r)
-                Just ratio -> ratio * recordingRate recording / (fr * f0)
-          pure (Playing (take 2 (recordingAudio recording)) step
-                  (regionGain r) (regionLoop r) (regionSustainLoop r) position)
+        playing <- forM (chooseRegions set takeNumber vel f0) $ \r -> start f0 r (regionGain r) Nothing
         pure (NSampled playing (all ((== 1) . length . playChannels) playing))
+      -- A release plays from note-off, and the longer its note was held the
+      -- quieter it is (rt_decay, in dB a second).
+      Releases set -> do
+        playing <- forM (chooseReleases set takeNumber vel f0) $ \r ->
+          start f0 r (regionGain r * 10 ** negate (regionDecay r * gate / 20)) (Just gate)
+        pure (NSampled playing (all ((== 1) . length . playChannels) playing))
+    start f0 r level at = do
+      position <- MV.replicate 1 0
+      let recording = regionRecording r
+          -- Per sample per Hz: a region that follows the key is at its own
+          -- speed at its recorded pitch; a fixed one, at the note's pitch.
+          step = case regionFixed r of
+            Nothing -> recordingRate recording / (fr * recordedPitch r)
+            Just ratio -> ratio * recordingRate recording / (fr * f0)
+      pure (Playing (take 2 (recordingAudio recording)) step level (regionLoop r) (regionSustainLoop r) position at)
     filterNode kind m k phase f0 v = do
       child <- build phase f0 v
       state <- MV.replicate 4 0
@@ -1208,6 +1325,10 @@ stepVoice fr gate = go
 -- it. Past its end it is silent; inside a loop it wraps (a sustain loop only
 -- until note-off).
 playStepAt :: Double -> Playing s -> Double -> Double -> ST s (Double, Double)
+playStepAt gate p t f
+  -- Not started: a release waits for note-off. (A note's first sample can fall a
+  -- few ulps before its onset, so only a release is held back, and only by more than that.)
+  | Just at <- playAt p, t < at - 1e-9 = pure (0, 0)
 playStepAt gate p t f = do
   pos <- MV.unsafeRead (playPosition p) 0
   case playChannels p of
@@ -1289,8 +1410,10 @@ renderVoiceTo fr seed takeNumber v voice left right sends = do
       rings = noteRinging takeNumber v {sound = voice}
       silent = NScale 0 0 (NNoise rng)
   node <- compileVoice fr (duration v) (velocity v) seed takeNumber rng seeds (pure silent) 0 (noteOnFrequency v) voice
-  let (i0, i1) = sampleRange fr (MV.length left) (start v) (start v + duration v + max declickTime rings)
-      fade = declick (rings == 0) (duration v)
+  -- A choke ends the note early, faded over 'chokeTime'.
+  let cut = maybe id (\c -> min (start v + c + chokeTime)) (noteChoked v)
+      (i0, i1) = sampleRange fr (MV.length left) (start v) (cut (start v + duration v + max declickTime rings))
+      fade t = chokedFade (noteChoked v) t * declick (rings == 0) (duration v) t
       (gl, gr) = maybe (1, 1) (const (panGains (pan v))) sends
       level = maybe 1 (const (gain v)) sends
       go !i
@@ -1470,20 +1593,86 @@ freeverb fr rv input = runST $ do
     wet1 = 3 * wet rv * (width rv / 2 + 0.5)
     wet2 = 3 * wet rv * ((1 - width rv) / 2)
 
--- | A recorded room: the send bus, delayed, convolved with the impulse
--- response (resampled to the mix rate if needed, each channel at unit energy;
--- a mono response feeds both sides), scaled by the room's wet.
-roomReverb :: Double -> Room -> VU.Vector Double -> (VU.Vector Double, VU.Vector Double)
-roomReverb fr room input = (side 0, side (min 1 (length responses - 1)))
+-- | A recorded room at a sample rate: its impulse response, resampled if
+-- needed, each channel at unit energy (a mono response is one channel).
+roomAt :: Double -> Room -> [VU.Vector Double]
+roomAt fr room = [unitEnergy (resampled (VU.map realToFrac ch)) | ch <- take 2 (recordingAudio impulse)]
   where
     impulse = roomImpulse room
-    responses = [unitEnergy (resampled (VU.map realToFrac ch)) | ch <- take 2 (recordingAudio impulse)]
     ratio = recordingRate impulse / fr
     resampled ch = if ratio == 1 then ch else resample ratio ch
     unitEnergy ch = let e = VU.sum (VU.map (^ (2 :: Int)) ch) in if e > 0 then VU.map (/ sqrt e) ch else ch
+
+-- | A recorded room: the send bus, delayed, convolved with the response
+-- ('roomAt' at the same rate; a mono response feeds both sides), scaled by
+-- the room's wet.
+roomReverb :: Double -> Room -> [VU.Vector Double] -> VU.Vector Double -> (VU.Vector Double, VU.Vector Double)
+roomReverb fr room responses input = (side 0, side (min 1 (length responses - 1)))
+  where
     delay = round (roomPreDelay room * fr) :: Int
-    delayed = VU.generate (VU.length input) $ \i -> if i >= delay then VU.unsafeIndex input (i - delay) else 0
+    delayed = if delay == 0 then input else VU.generate (VU.length input) $ \i -> if i >= delay then VU.unsafeIndex input (i - delay) else 0
     side c = VU.map (* roomWet room) (VU.take (VU.length input) (convolve delayed (responses !! c)))
+
+-- | 'roomReverb' for a stereo response by 'convolveTwo'. A mono response is
+-- convolved twice over, as before.
+roomReverbPaired :: Double -> Room -> [VU.Vector Double] -> VU.Vector Double -> (VU.Vector Double, VU.Vector Double)
+roomReverbPaired fr room responses input = case responses of
+  [a, b] -> let (ya, yb) = convolveTwo delayed a b
+            in (scaled ya, scaled yb)
+  _ -> roomReverb fr room responses input
+  where
+    delay = round (roomPreDelay room * fr) :: Int
+    delayed = if delay == 0 then input else VU.generate (VU.length input) $ \i -> if i >= delay then VU.unsafeIndex input (i - delay) else 0
+    scaled = VU.map (* roomWet room) . VU.take (VU.length input)
+
+-- | One signal convolved with two responses: 'convolve' on each, to rounding,
+-- in half the transforms. Each block is transformed once, multiplied by the
+-- first response plus @i@ times the second, and transformed back once: since
+-- both results are real, they are that inverse transform's real and imaginary
+-- parts.
+convolveTwo :: VU.Vector Double -> VU.Vector Double -> VU.Vector Double -> (VU.Vector Double, VU.Vector Double)
+convolveTwo xs ha hb
+  | VU.null xs || VU.null ha || VU.null hb =
+      let zeros = VU.replicate (max 0 (VU.length xs + max (VU.length ha) (VU.length hb) - 1)) 0 in (zeros, zeros)
+  | otherwise = runST $ do
+      let m = max (VU.length ha) (VU.length hb)
+          size = until (>= 2 * m) (* 2) (4096 :: Int)
+          block = size - m + 1
+          total = VU.length xs + m - 1
+          padded h = h VU.++ VU.replicate (size - VU.length h) 0
+          spectrum h = do
+            re <- VU.thaw (padded h)
+            im <- MV.replicate size 0
+            fft False re im
+            (,) <$> VU.freeze re <*> VU.freeze im
+      (aR, aI) <- spectrum ha
+      (bR, bI) <- spectrum hb
+      outA <- MV.replicate total 0
+      outB <- MV.replicate total 0
+      xr <- MV.new size
+      xi <- MV.new size
+      forM_ [0, block .. VU.length xs - 1] $ \from -> do
+        let count = min block (VU.length xs - from)
+        unless (VU.all (== 0) (VU.slice from count xs)) $ do
+          forM_ [0 .. size - 1] $ \i -> do
+            MV.unsafeWrite xr i (if i < count then VU.unsafeIndex xs (from + i) else 0)
+            MV.unsafeWrite xi i 0
+          fft False xr xi
+          -- X times (Ha + i Hb).
+          forM_ [0 .. size - 1] $ \i -> do
+            a <- MV.unsafeRead xr i
+            b <- MV.unsafeRead xi i
+            let c = VU.unsafeIndex aR i - VU.unsafeIndex bI i
+                d = VU.unsafeIndex aI i + VU.unsafeIndex bR i
+            MV.unsafeWrite xr i (a * c - b * d)
+            MV.unsafeWrite xi i (a * d + b * c)
+          fft True xr xi
+          forM_ [0 .. min size (total - from) - 1] $ \i -> do
+            y <- MV.unsafeRead xr i
+            z <- MV.unsafeRead xi i
+            MV.unsafeModify outA (+ y) (from + i)
+            MV.unsafeModify outB (+ z) (from + i)
+      (,) <$> VU.unsafeFreeze outA <*> VU.unsafeFreeze outB
 
 -- | A response at another rate, by windowed-sinc interpolation (Blackman, 16
 -- zero crossings each side), low-passed below the lower Nyquist frequency, so
@@ -1524,19 +1713,21 @@ convolve xs h
       xi <- MV.new size
       forM_ [0, block .. VU.length xs - 1] $ \from -> do
         let count = min block (VU.length xs - from)
-        forM_ [0 .. size - 1] $ \i -> do
-          MV.unsafeWrite xr i (if i < count then VU.unsafeIndex xs (from + i) else 0)
-          MV.unsafeWrite xi i 0
-        fft False xr xi
-        forM_ [0 .. size - 1] $ \i -> do
-          a <- MV.unsafeRead xr i
-          b <- MV.unsafeRead xi i
-          let c = VU.unsafeIndex spectrumR i
-              d = VU.unsafeIndex spectrumI i
-          MV.unsafeWrite xr i (a * c - b * d)
-          MV.unsafeWrite xi i (a * d + b * c)
-        fft True xr xi
-        forM_ [0 .. min size (total - from) - 1] $ \i -> MV.unsafeRead xr i >>= \y -> MV.unsafeModify out (+ y) (from + i)
+        -- A block of silence contributes nothing: its transforms are skipped.
+        unless (VU.all (== 0) (VU.slice from count xs)) $ do
+          forM_ [0 .. size - 1] $ \i -> do
+            MV.unsafeWrite xr i (if i < count then VU.unsafeIndex xs (from + i) else 0)
+            MV.unsafeWrite xi i 0
+          fft False xr xi
+          forM_ [0 .. size - 1] $ \i -> do
+            a <- MV.unsafeRead xr i
+            b <- MV.unsafeRead xi i
+            let c = VU.unsafeIndex spectrumR i
+                d = VU.unsafeIndex spectrumI i
+            MV.unsafeWrite xr i (a * c - b * d)
+            MV.unsafeWrite xi i (a * d + b * c)
+          fft True xr xi
+          forM_ [0 .. min size (total - from) - 1] $ \i -> MV.unsafeRead xr i >>= \y -> MV.unsafeModify out (+ y) (from + i)
       VU.unsafeFreeze out
 
 -- | In-place radix-2 FFT of a power-of-two length (the inverse scaled by 1/n).
@@ -1684,6 +1875,15 @@ writeTimelineMixEncoded dither mp3Quality path mix timeline = do
       frames = min (VU.length l) (VU.length r)
   checkWav (mixBits mix) 2 frames
   exportStreamWith mp3Quality path (pcmWavStream dither (mixBits mix) (mixRate mix) 2 frames sampleAt)
+
+-- | 'loopTimeline' written like 'writeTimelineMixEncoded'.
+writeTimelineLoop :: Dither -> Int -> FilePath -> Mix -> Timeline -> IO Loop
+writeTimelineLoop dither mp3Quality path mix timeline = do
+  loop <- either (ioError . userError) pure (loopTimeline mix timeline)
+  let chans = [loopLeft loop, loopRight loop]
+      sampleAt c i = VU.unsafeIndex (chans !! c) i
+  exportStreamWith mp3Quality path (pcmWavStream dither (mixBits mix) (mixRate mix) 2 (VU.length (loopLeft loop)) sampleAt)
+  pure loop
 
 -- | Write a WAV stream to @path@: directly for .wav, otherwise through
 -- ffmpeg's standard input (no temporary file).

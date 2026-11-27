@@ -263,10 +263,11 @@ data SoundDef = ClassicSound (Maybe Name) [SoundPart] | VoiceSound VoiceE
 -- | A voice expression, with the sounds and recordings it names still to be
 -- looked up.
 data VoiceE = VLeaf A.Voice | VWrap (A.Voice -> A.Voice) VoiceE | VMix VoiceE VoiceE | VRef Name | VSampled FilePath
+  | VReleases FilePath
 
 -- | The words of a voice expression, which no sound may be named.
 voiceWords :: [String]
-voiceWords = ["tone","noise","plucked","sampled","gain","bend","lowpass","highpass","bandpass","drive","unison","pan","bus"]
+voiceWords = ["tone","noise","plucked","sampled","releases","gain","bend","lowpass","highpass","bandpass","drive","unison","pan","bus"]
 
 -- | The recordings a document uses, loaded ('loadDocument'), by the paths it
 -- writes: instruments (SFZ files) and rooms (impulse responses).
@@ -289,6 +290,7 @@ documentAssets input = do
               [(i, s) | (i, s) <- ls, takeWord s == "reverb"]
   let paths e = case e of
         VSampled p -> [p]
+        VReleases p -> [p]
         VWrap _ x -> paths x
         VMix a b -> paths a ++ paths b
         _ -> []
@@ -347,6 +349,7 @@ voiceTerm = between (symbol "(") (symbol ")") voiceP
   <|> (VLeaf A.Noise <$ keyword "noise")
   <|> (keyword "plucked" *> (VLeaf <$> (A.Plucked <$> constant <*> constant)))
   <|> (keyword "sampled" *> (VSampled <$> quoted))
+  <|> (keyword "releases" *> (VReleases <$> quoted))
   <|> (keyword "gain" *> (VWrap . A.Gain <$> modAtom <*> voiceTerm))
   <|> (keyword "bend" *> (VWrap . A.Bend <$> modAtom <*> voiceTerm))
   <|> (keyword "lowpass" *> ((\m r -> VWrap (A.Lowpass m r)) <$> modAtom <*> constant <*> voiceTerm))
@@ -443,6 +446,8 @@ resolveSounds assets defs = do
         VRef other -> lookupSound other
         VSampled p -> maybe (Left ("recordings are not loaded: " ++ p ++ " (read the document with loadDocument, as neo-music does)"))
                         (Right . A.Sampled) (M.lookup p (sampleSets assets))
+        VReleases p -> maybe (Left ("recordings are not loaded: " ++ p ++ " (read the document with loadDocument, as neo-music does)"))
+                         (Right . A.Releases) (M.lookup p (sampleSets assets))
   M.fromList <$> mapM (\name -> (,) name <$> resolve [] name) names
 
 -- | A base sound with its parts replaced. Any @osc@ lines replace all the base's
@@ -645,7 +650,19 @@ parseDocumentWith assets input = do
       "gain" -> do x <- runLine line headerNumber value; pure (i {gain=x},staff)
       "pan" -> do x <- runLine line headerNumber value; pure (i {pan=x},staff)
       "send" -> do x <- runLine line headerNumber value; pure (i {send=x},staff)
+      -- choke a,b: a note of this instrument ends ringing notes of a and b.
+      "choke" -> do
+        let names = splitOn ',' value
+        when (any null names) (Left "choke takes instrument names, separated by commas")
+        pure (i {chokes = map Choke names ++ chokes i},staff)
+      -- mono strings: a note ends an earlier note of this instrument on the same string.
+      "mono" -> case value of
+        "strings" -> Right (i {chokes = ChokeGroup : chokes i},staff)
+        _ -> Left "mono must be strings (a note ends an earlier note on the same string)"
       _ -> Left ("unknown instrument attribute: "++attr)
+    splitOn c xs = case break (== c) xs of
+      (a, []) -> [a]
+      (a, _ : more) -> a : splitOn c more
     percussionKey v = case pitchNumber v of
       Right k -> Just k
       Left _ -> case runLine 0 integer v of

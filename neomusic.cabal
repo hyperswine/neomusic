@@ -86,7 +86,8 @@ executable neo-music
   main-is: Main.hs
   hs-source-dirs: app/neo-music
   build-depends: neomusic
-  ghc-options: -O2
+  -- Four cores: `analyze` measures the parts in parallel, one stem on each.
+  ghc-options: -O2 -threaded -rtsopts "-with-rtsopts=-N4"
 
 test-suite neomusic-test
   import: warnings, deps

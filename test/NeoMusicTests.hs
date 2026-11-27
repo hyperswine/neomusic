@@ -5,7 +5,7 @@ module NeoMusicTests (neoMusicGroup) where
 import Hedgehog
 import qualified Hedgehog.Gen as Gen
 import qualified Hedgehog.Range as Range
-import Data.Either (isLeft)
+import Data.Either (isLeft, isRight)
 import qualified Data.Map.Strict as M
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.Vector.Unboxed as VU
@@ -13,13 +13,14 @@ import System.IO.Temp (withSystemTempFile)
 import System.IO (hClose)
 import NeoMusic.Audio
   ( Contour(..), Mix(..), Mod(..), Osc(..), Patch(..), Note(..), Timeline(..), Voice(..), Wave(..)
-  , takeNumbers, adsr, basicPatch, cutoffHz, defaultMix, expandClassic, hall, hat, kick, modAt, noReverb, noiseSweep, note
+  , takeNumbers, noteTail, adsr, basicPatch, chokeTime, voiceTail, cutoffHz, defaultMix, expandClassic, hall, hat, kick, modAt, noReverb, noiseSweep, note
   , Dither(..), defaultDither, pcmWavWith, tpdfNoise
   , pcmWav, pcmWavBits, percussive, pianoPatch, pluck, reeseBass, renderTimelineMix, sawPatch, sinePatch, snare
   , squarePatch, subBass, supersaw, validPatch, validVoice, Room(..), Reverb(..), writeTimelineMix )
 import qualified Data.Map.Strict as Map
-import NeoMusic.Recording (Recording(..), Region(..), SampleSet(..), parseSfz, readRecording, readSampleSet)
+import NeoMusic.Recording (Recording(..), Region(..), SampleSet(..), chooseRegions, chooseReleases, parseSfz, readRecording, readSampleSet)
 import Control.Exception (evaluate)
+import Control.Monad (forM_)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import NeoMusic.Pitch (Step(..), Tuning(..), equalTemperament, freq)
@@ -355,7 +356,7 @@ neoMusicGroup = Group "NeoMusic audio engine"
           frames = 4410                                   -- a 0.1 s recording of C4
           c4 = VU.generate frames (\i -> realToFrac (sin (2 * pi * 261.63 * fromIntegral i / fr)) :: Float)
           recording = Recording "memory.wav" fr frames Nothing [c4]
-          setAt key lp = SampleSet "memory.sfz" [Region recording 60 (key, key) (1, 127) 1 (1, 1) lp False Nothing False]
+          setAt key lp = SampleSet "memory.sfz" [Region recording 60 (key, key) (1, 127) 1 (1, 1) lp False Nothing False Nothing False 0]
           sampled key lp = Gain (adsr 0.001 0 1 0.05) (Sampled (setAt key lp))
           half = round (0.5 * fr) :: Int
       -- A loop may end on the recording's last frame and keeps playing.
@@ -386,7 +387,7 @@ neoMusicGroup = Group "NeoMusic audio engine"
           frames = 4410                                   -- a 0.1 s recording of C4
           c4 = VU.generate frames (\i -> realToFrac (sin (2 * pi * 261.63 * fromIntegral i / fr)) :: Float)
           recording = Recording "memory.wav" fr frames Nothing [c4]
-          region fixed oneShot = Region recording 60 (0, 127) (1, 127) 1 (1, 1) Nothing False fixed oneShot
+          region fixed oneShot = Region recording 60 (0, 127) (1, 127) 1 (1, 1) Nothing False fixed oneShot Nothing False 0
           sampled fixed oneShot = Sampled (SampleSet "memory.sfz" [region fixed oneShot])
           short voice f = voiceNote voice 0 f 0.02 1                  -- note-off at 882 frames
           energy v from to = VU.sum (VU.map (^ (2 :: Int)) (VU.slice from (to - from) v))
@@ -492,4 +493,93 @@ neoMusicGroup = Group "NeoMusic audio engine"
         x <- BL.readFile a; y <- BL.readFile b
         pure (BL.length x > 44, x == y)) (zip [0 :: Int ..] mixes)
       results === replicate 3 (True, True))
+  , ("a choked note fades out where it is choked", withTests 1 $ property $ do
+      -- A tone held half a second, choked a fifth of a second in, by both render paths.
+      let ring = Gain (adsr 0.001 0 1 0.3) (Tone SineWave)
+      forM_ [ring, Classic sawPatch] $ \voice -> do
+        let plain = note 0 440 0.5 voice 1 1 0 0
+        (whole, _) <- evalEither (voiceRender 8000 0.5 [plain])
+        (cut, _) <- evalEither (voiceRender 8000 0.5 [plain {noteChoked = Just 0.2}])
+        let untilChoke = round (0.2 * 8000) :: Int
+            after = untilChoke + round (chokeTime * 8000) + 1
+        -- The same up to the choke, then silence within the choke time, where the plain note sounds on.
+        VU.take untilChoke cut === VU.take untilChoke whole
+        VU.all (== 0) (VU.drop after cut) === True
+        VU.any (/= 0) (VU.drop 10 (VU.take 100 (VU.drop after whole))) === True
+      -- A choke at or after the note's end leaves it as it was; one before its start is invalid.
+      let plain = note 0 440 0.1 (Tone SineWave) 1 1 0 0
+      (whole, _) <- evalEither (voiceRender 8000 0.3 [plain])
+      (late, _) <- evalEither (voiceRender 8000 0.3 [plain {noteChoked = Just 0.5}])
+      whole === late
+      assert (isLeft (voiceRender 8000 0.3 [plain {noteChoked = Just (-0.1)}])))
+  , ("releases play from note-off, quieter the longer the note was held", withTests 1 $ property $ do
+      -- A made-up instrument: a tenth of a second of one tone while the key is down,
+      -- and a quarter of a second of another at -20 dB when it is let go, falling 6 dB
+      -- for every second the key was held.
+      let fr = 8000 :: Int
+          tone f n = VU.generate n (\i -> realToFrac (sin (2 * pi * f * fromIntegral i / fromIntegral fr)) :: Float)
+          held = Recording "held.wav" (fromIntegral fr) 800 Nothing [tone 220 800]
+          letGo = Recording "release.wav" (fromIntegral fr) 2000 Nothing [tone 440 2000]
+          sustain = Region held 60 (60, 60) (1, 127) 1 (1, 1) Nothing False Nothing False Nothing False 0
+          release = Region letGo 60 (60, 60) (1, 127) 0.1 (1, 1) Nothing False Nothing False Nothing True 6
+          both = SampleSet "memory.sfz" [sustain, release]
+          played voice d = note 0 261.63 d voice 1 1 0 0
+          peakOf v = VU.maximum (VU.map abs v)
+      -- A note plays the regions that start with it and never the others; its release is
+      -- the others, by the same key and strength; a key with none recorded simply has none.
+      map regionRelease (chooseRegions both 0 1 261.63) === [False]
+      map regionRelease (chooseReleases both 0 1 261.63) === [True]
+      chooseReleases both 0 1 440 === []
+      -- The engine: silent until note-off, then the whole recording.
+      (alone, _) <- evalEither (voiceRender fr 0.7 [played (Releases both) 0.2])
+      VU.all (== 0) (VU.take 1599 alone) === True
+      VU.any (/= 0) (VU.slice 1600 100 alone) === True
+      VU.all (== 0) (VU.drop 3600 alone) === True
+      let level d = 0.1 * 10 ** negate (6 * d / 20)
+      assert (abs (peakOf alone - level 0.2) < 1e-3)
+      (longer, _) <- evalEither (voiceRender fr 0.9 [played (Releases both) 0.4])
+      assert (abs (peakOf longer - level 0.4) < 1e-3)
+      -- A note's first sample can fall a few ulps before its onset (24.9 s at 44100 Hz is
+      -- such an onset): it still starts there, on its recording's first sample.
+      let flat = Recording "edge.wav" 44100 4410 Nothing [VU.fromList (replicate 4410 (0.5 :: Float))]
+          key' = Region flat 60 (60, 60) (1, 127) 1 (1, 1) Nothing False Nothing False Nothing False 0
+          edgeNote voice = (note 24.900000000000002 261.63 0.1 voice 1 1 0 0) {notePart = Just "c"}
+      (edge, _) <- evalEither (voiceRender 44100 24.91 [edgeNote (Sampled (SampleSet "edge.sfz" [key']))])
+      (edge VU.! 1098089) === 0
+      assert (abs (edge VU.! 1098090 - 0.5) < 1e-6)
+      assert (abs (edge VU.! 1098489 - 0.5) < 1e-6)
+      -- Its release starts at note-off, on that very sample.
+      (edge', _) <- evalEither (voiceRender 44100 24.91 [edgeNote (Releases (SampleSet "edge.sfz" [key' {regionRelease = True}]))])
+      map (edge' VU.!) [1098089, 1098090, 1102499] === [0, 0, 0]
+      assert (abs (edge' VU.! 1102500 - 0.5) < 1e-6)
+      -- Both together: the key's tone, then its release.
+      (together, _) <- evalEither (voiceRender fr 0.7 [played (Sampled both :& Releases both) 0.2])
+      VU.any (/= 0) (VU.take 100 together) === True
+      VU.any (/= 0) (VU.slice 1700 100 together) === True
+      VU.all (== 0) (VU.drop 3600 together) === True
+      -- A note with a release rings for it after note-off; one without still stops dead.
+      -- (to a part in 100,000: the test's C4 is 261.63 Hz, the recording's a hair lower)
+      (abs (noteTail 0 (played (Releases both) 0.2) - 0.25) < 1e-4) === True
+      voiceTail (Releases both) === 0.25
+      noteTail 0 (played (Sampled both) 0.2) === 0.002
+      -- SFZ: trigger=release marks a release, rt_decay is its fall in dB a second held,
+      -- and a release with nothing to release is not a sound.
+      (set', badTrigger, badDecay) <- evalIO $ withSystemTempDirectory "neomusic" $ \dir -> do
+        pcmWavBits 16 (dir </> "a.wav") fr [VU.generate 2000 (\i -> sin (2 * pi * 440 * fromIntegral i / fromIntegral fr))]
+        writeFile (dir </> "inst.sfz") $ unlines
+          [ "<region> sample=a.wav key=60 trigger=release rt_decay=6 volume=-20"
+          , "<region> sample=a.wav key=61 trigger=release_key" ]
+        loaded <- readSampleSet [] (dir </> "inst.sfz")
+        mapM_ (mapM_ (used . Right . regionRecording) . setRegions) loaded
+        writeFile (dir </> "bad.sfz") "<region> sample=a.wav trigger=first\n"
+        badTrigger <- readSampleSet [] (dir </> "bad.sfz")
+        writeFile (dir </> "bad.sfz") "<region> sample=a.wav rt_decay=-1\n"
+        badDecay <- readSampleSet [] (dir </> "bad.sfz")
+        pure (loaded, badTrigger, badDecay)
+      instrument <- evalEither set'
+      map (\r -> (regionRelease r, regionDecay r, regionGain r)) (setRegions instrument) === [(True, 6, 0.1), (True, 0, 1)]
+      assert (either (elem "trigger" . words) (const False) badTrigger)
+      assert (isLeft badDecay)
+      assert (isLeft (validVoice (Releases (SampleSet "plain.sfz" [sustain]))))
+      assert (isRight (validVoice (Releases both))))
   ]

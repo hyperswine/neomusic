@@ -5,18 +5,51 @@ from pathlib import Path
 import prepare
 
 
+def coverage(regions):
+    """How many of the regions answer each (key, velocity): by ranges, one take at a time."""
+    found = {}
+    for r in regions:
+        a,b = (r['key'],r['key']) if 'key' in r else (r['lokey'],r['hikey'])
+        for key in range(a,b+1):
+            for velocity in range(r.get('lovel',1),r.get('hivel',127)+1):
+                found[key,velocity] = found.get((key,velocity),0)+1
+    return found
+
+
 class MappingTests(unittest.TestCase):
     def test_complete_unique_key_velocity_coverage(self):
+        # Only the regions that answer a note's start (a release is another test): every
+        # key and strength of each instrument, exactly once; the pedal's two takes, twice.
         for name, (_, regions) in prepare.mappings().items():
-            lo, hi = (21,108) if name=='salamander' else (40,84 if name=='meta-steel' else 83)
-            coverage = {}
-            for r in regions:
-                a,b = (r['key'],r['key']) if 'key' in r else (r['lokey'],r['hikey'])
-                for key in range(a,b+1):
-                    for velocity in range(r['lovel'],r['hivel']+1):
-                        coverage[key,velocity] = coverage.get((key,velocity),0)+1
-            expected={(key,velocity):1 for key in range(lo,hi+1) for velocity in range(1,128)}
-            self.assertEqual(coverage,expected,name)
+            notes=[r for r in regions if r.get('trigger')!='release']
+            if name.startswith('salamander-pedal'): keys, each = range(128), 2
+            elif name=='salamander': keys, each = range(21,109), 1
+            else: keys, each = range(40,85 if name=='meta-steel' else 84), 1
+            self.assertEqual(coverage(notes),{(key,velocity):each for key in keys for velocity in range(1,128)},name)
+
+    def test_piano_releases_answer_every_key(self):
+        releases=prepare.piano_release_regions()
+        self.assertEqual(len(releases),157)
+        self.assertTrue(all(r['trigger']=='release' for r in releases))
+        # The key's own noise: one for every key of the piano, at every strength.
+        noise=[r for r in releases if r['sample'].startswith('rel')]
+        self.assertEqual({r['sample']:r['key'] for r in noise},{f'rel{key-20}.wav':key for key in range(21,109)})
+        self.assertTrue(all(r['volume']==-37 and r['rt_decay']==2 for r in noise))
+        # The resonance left in the strings: up to D#6 two sets at every strength (loud or
+        # soft by strength, and the third at every strength); above D#6 nothing.
+        found=coverage([r for r in releases if not r['sample'].startswith('rel')])
+        self.assertEqual(found, {(key,velocity):2 for key in range(21,89) for velocity in range(1,128)})
+        loud={r['sample'] for r in releases if r['sample'].startswith('harmL')}
+        self.assertEqual(loud,{f'harmL{prepare.note_name(key)}.wav' for key in prepare.RESONANCE_NOTES})
+        by_note={r['pitch_keycenter']:r for r in releases if r['sample'].startswith('harmL')}
+        self.assertEqual([by_note[k]['rt_decay'] for k in (21,24,27,30,33,36,39,45,51,87)],[6,6,6,7,7,7,8,8,8,9])
+        self.assertTrue(all(r['volume']==-4 and r['lovel']==45 for r in by_note.values()))
+
+    def test_guitar_maps_name_each_string(self):
+        for kind in ('nylon','steel'):
+            regions=prepare.guitar_regions(kind)
+            groups={r['key']:r['group'] for r in regions}
+            self.assertEqual([groups[k] for k in (40,44,45,49,50,54,55,58,59,63,64,83)],[6,6,5,5,4,4,3,3,2,2,1,1])
 
     def test_string_boundaries_and_techniques(self):
         nylon=prepare.guitar_regions('nylon')
