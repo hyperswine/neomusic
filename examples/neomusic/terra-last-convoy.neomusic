@@ -1,0 +1,83 @@
+-- Terra II: Last Convoy. 40 bars at 120 BPM. Count the low notes in 3+3+2.
+tempo 120
+tuning 12 at C4
+meter 4
+sound bow = gain ((0.62 + 0.38 * velocity) * adsr 0.035 0 1 0.18) sampled "vsco/solo-violin.sfz"
+sound gut = gain ((0.5 + 0.5 * velocity) * adsr 0.002 0 1 0.35) sampled "acoustic/meta-nylon-finger.sfz"
+sound low = gain ((0.55 + 0.45 * velocity) * adsr 0.003 0 1 0.11) lowpass (hz 3400) 0.1 sampled "bass/fashionbass.sfz"
+sound felt = gain ((0.55 + 0.45 * velocity) * adsr 0.002 0 1 0.55) sampled "acoustic/salamander.sfz"
+sound silk from basic
+  osc saw unison 3 detune 9
+  osc triangle gain 0.65
+  amp velocity * adsr 0.52 1.5 0.72 0.95
+  cutoff filter 680 0.25 (lfo sine 0.14) 0.85 0.6
+  resonance 0.06 highpass 140 width 0.72
+sound section = gain (velocity * adsr 0.09 0 1 0.5) sampled "vsco/strings.sfz" + gain 0.065 silk
+reverb space "rooms/jack-lyons/jack-lyons-lp2-stereo.wav" wet 0.24 predelay 0
+master rate 44100 bits 24 peak 0.8 tail 4
+instrument violin = bow gain 3.2 pan 0.09 send 0.38
+instrument guitar = gut gain 2.6 pan -0.31 send 0.32
+instrument bass = low gain 2.25 send 0.08
+instrument keys = felt gain 0.83 pan 0.24 send 0.35
+instrument strings = section gain 1.05 pan -0.04 send 0.49
+sound kickS = sampled "rock/kick.sfz"
+instrument kick = kickS gain 1.35 send 0.09 pitch 36
+sound stickS = sampled "rock/sidestick.sfz"
+instrument stick = stickS gain 1.7 pan 0.14 send 0.18 pitch 37
+sound hatS = sampled "rock/hat-closed.sfz"
+instrument hat = hatS gain 0.43 pan -0.2 send 0.14 pitch 42
+
+
+sound clang = sampled "vsco/anvil.sfz"
+instrument iron = clang gain 0.5 pan -0.15 send 0.4 pitch 56
+-- The bass picks out D, Eb, A. The piano reverses the last interval.
+motor #r #f #n = gate 0.76 [r:3/4 _:1/4 r:1/2 f:3/4 _:1/4 r:1/2 n:1/2 _:1/2]
+shift #r #f #n = gate 0.82 [r:1 _:1/2 f:1/4 r:1/4 _:1/2 n:3/4 f:1/4 _:1/2]
+road = motor -22 -15 -21 shift -22 -14 -21 motor -26 -19 -20 shift -27 -20 -23
+breach = motor -26 -19 -17 shift -31 -24 -20 motor -22 -15 -21 shift -27 -20 -23
+signal = _:1/2 2:3/4 3:1/4 9:3/2 7:1
+reply = 5:3/2 _:1/2 4:1 2:1
+shadow = _:1 3:1/2 9:1/2 8:3/2 7:1/2
+holdout = 4:2 _:1/2 5:1/2 1:1
+call = signal reply shadow holdout
+rise = _:1/2 9:1/2 10:1/2 14:3/2 12:1
+reach = 17:2 16:3/4 14:1/4 _:1
+breaks = 14:3/4 15:1/4 21:3/2 19:1/2 17:1
+returning = 16:3/2 13:1/2 9:1 _:1
+dm = (2 5 9 16)
+eb = (3 7 10 14)
+bb = (-2 2 5 9)
+dom = (1 4 7 10)
+fm = (0 5 9 16)
+arch = dm:4 eb:4 bb:4 dom:4
+light = bb:4 fm:4 dm:4 dom:4
+pick #a #b #c = [a:1 _:1/2 b:1/2 c:3/4 b:1/4 _:1]
+wire = pick -10 -3 5 pick -9 -2 7 pick -14 -5 2 pick -15 -8 1
+clicks = [_:1/2 0:1/2 _:3/4 0:1/4 _:1/2 0:1/2 _:1]
+drum = [0:1 _:1/2 0:1/2 _:3/2 0:1/2]
+rim = [_:1 0:1 _:3/2 vel 0.5 [0:1/2]]
+-- Eight bars under orders, eight at contact, eight in the shadow,
+-- eight crossing the ridge, eight folding back onto the opening pickup.
+bass: humanize 3 [vel 0.72 [road]*2 vel 0.84 [road]*2
+  vel 0.65 [-22:4 -21:4 -26:4 -27:4] vel 0.77 [road]
+  vel 0.9 [breach]*2 vel 0.78 [road] vel 0.72 [road]]
+keys: humanize 7 [vel 0.65 [signal reply] _:8 _:8 vel 0.59 [shadow holdout]
+  _:16 vel 0.55 [dm:2 _:2 eb:2 _:2 bb:2 _:2 dom:2 _:2]
+  vel 0.78 [call] _:8 vel 0.62 [shadow holdout]
+  vel 0.64 [light] _:8 vel 0.68 [shadow holdout]
+  vel 0.64 [call] _:16]
+violin: humanize 11 [_:24 cresc 0.45 0.68 [9:4 10:2 9:2]
+  vel 0.78 [octave call] vel 0.75 [rise reach shadow holdout]
+  _:16 vel 0.55 [5:4 7:3 _:1 9:3 8:1 7:4]
+  vel 0.85 [rise reach breaks returning] vel 0.88 [breaks reach rise returning]
+  dim 0.7 0.45 [9:4 10:2 7:2 5:4 4:4] _:16]
+guitar: humanize 17 [vel 0.63 [wire]*2 vel 0.72 [wire] _:8 vel 0.77 [signal reply]
+  _:8 vel 0.75 [shadow holdout signal reply] _:8
+  vel 0.8 [wire] vel 0.68 [wire] vel 0.65 [wire]*2]
+strings: _:16 cresc 0.25 0.52 [arch] vel 0.57 [arch]*2
+  dim 0.47 0.29 [arch] cresc 0.35 0.64 [arch]
+  vel 0.7 [light]*2 dim 0.58 0.32 [arch] _:16
+kick: humanize 23 [vel 0.54 [drum]*8 vel 0.72 [drum]*8 _:16 vel 0.5 [drum]*4 vel 0.78 [drum]*8 vel 0.54 [drum]*8]
+stick: humanize 29 [_:16 vel 0.6 [rim]*12 _:32 vel 0.75 [rim]*8 vel 0.55 [rim]*4 _:16]
+hat: humanize 31 [vel 0.5 [clicks]*16 _:16 vel 0.45 [clicks]*4 vel 0.7 [clicks]*8 vel 0.5 [clicks]*8]
+iron: [_:14 vel 0.4 [0:1] _:1]*4 _:32 [_:6 vel 0.55 [0:1] _:1]*4 [_:14 vel 0.4 [0:1] _:1]*2

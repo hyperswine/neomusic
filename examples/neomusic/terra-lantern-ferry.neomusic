@@ -1,0 +1,46 @@
+-- Lantern Ferry. A harbor dub: a melodica call, short upstrokes and a
+-- dotted echo crossing to the far bank. 24 bars; the one-drop leaves beat one bare.
+tempo 88
+tuning 12 at C4
+meter 4
+master rate 44100 bits 24 peak 0.388 tail 3
+sound reed from basic
+  osc square
+  osc triangle up 12 gain 0.23
+  amp velocity * adsr 0.036 0.19 0.69 0.1
+  cutoff filter 870 0.44 (adsr 0.05 0.3 0.3 0.15) 1.05 0.55
+  resonance 0.14 highpass 180
+sound skank from basic
+  osc triangle unison 2 detune 7
+  osc saw up 12 gain 0.23
+  amp velocity * adsr 0.002 0.12 0.08 0.05
+  cutoff hz 1950 highpass 210 width 0.45
+instrument melodica = reed gain 0.32 pan -0.13
+instrument reflection = reed gain 0.105 pan 0.57
+instrument organ = skank gain 0.35 pan -0.31
+instrument bass = subBass gain 0.76
+instrument foot = kick gain 0.65 pitch 36
+instrument rim = snare gain 0.27 pan 0.14 pitch 55
+instrument sand = hat gain 0.14 pan 0.32 pitch 42
+call = _:1/2 2:3/4 3:1/4 9:3/2 7:1
+reply = _:1 5:1/2 4:1/2 2:3/2 _:1/2
+high = 14:1 15:1/2 21:1 19:1/2 17:1
+fall = 12:3/2 10:1/2 9:1 4:1
+low #r #f #n = gate 0.86 [r:3/2 _:1/2 f:1/2 n:1/2 _:1/2 r:1/2]
+tide = low -22 -15 -21 low -21 -14 -19 low -26 -19 -17 low -27 -20 -23
+lift = low -14 -19 -17 low -19 -12 -15 low -21 -14 -21 low -27 -20 -23
+chop x = [_:1/2 gate 0.25 [x:1/2]]*4
+quay = chop (5 9 12) chop (7 10 14) chop (5 9 10) chop (4 7 13)
+bridge = chop (5 9 14) chop (7 10 12) chop (3 7 10) chop (4 10 13)
+drop = _:2 0:1/2 _:3/2
+double = _:2 0:1/2 _:1 0:1/2
+hats = [vel 0.4 [0:1/2] vel 0.75 [0:1/2]]*4
+melodica: vel 0.82 [call reply _:8 call reply high fall] _:8 vel 0.6 [fall reply]
+  vel 0.92 [high fall call reply] vel 0.81 [call reply high fall] _:8 vel 0.68 [call reply]
+reflection: _:3/4 vel 0.65 [call reply] _:29/4 _:8 vel 0.64 [high fall]
+  _:16 _:3/4 vel 0.56 [high fall] _:29/4 _:16 vel 0.56 [call reply] _:8
+organ: humanize 9 [vel 0.65 [quay]*2 _:8 vel 0.48 [chop (5 9 10) chop (4 7 13)] vel 0.8 [bridge] vel 0.72 [quay] vel 0.53 [quay]]
+bass: vel 0.83 [tide]*2 vel 0.67 [-22:3 _:1 -21:3 _:1 -26:2 -19:2 -27:3 _:1] vel 0.94 [lift] vel 0.82 [tide]*2
+foot: [drop drop drop double]*2 _:8 drop double [drop drop double drop]*3
+rim: _:8 vel 0.7 [drop]*6 _:16 vel 0.85 [drop drop drop double]*2 _:8 vel 0.55 [drop]*2
+sand: humanize 15 [hats]*8 _:16 vel 0.8 [hats]*8 vel 0.65 [hats]*4

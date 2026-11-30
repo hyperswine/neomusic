@@ -1,0 +1,46 @@
+-- Switchyard Seven. Industrial breakbeat in 7/4: three sleepers, two, two.
+-- Short transmissions trade the convoy call with a clipped bass sequencer.
+tempo 156
+tuning 12 at C4
+meter 7
+master rate 44100 bits 24 peak 0.747 tail 2
+sound relay from basic
+  osc square
+  osc saw up 12 gain 0.22
+  amp velocity * adsr 0.003 0.14 0.26 0.08
+  cutoff filter 760 0.4 (adsr 0.004 0.18 0.1 0.05) 2.1 0.7
+  resonance 0.31
+sound axle from reeseBass
+  amp velocity * adsr 0.004 0.2 0.57 0.06
+sound tine from basic
+  osc sine
+  osc sine up 17 gain 0.52
+  osc triangle up 28 gain 0.30
+  amp velocity * adsr 0.001 0.16 0.025 0.13
+instrument transmitter = relay gain 0.34 pan -0.12
+instrument crane = tine gain 0.34 pan 0.43
+instrument motor = axle gain 0.51
+instrument piston = kick gain 0.75 pitch 35
+instrument brake = snare gain 0.48 pan -0.08 pitch 40
+instrument teeth = hat gain 0.16 pan 0.28 pitch 42
+packet = _:1/2 2:1/2 3:1/2 9:3/2 7:1 _:1/2 5:1/2 4:1 2:1
+echoes = _:1 9:1/2 10:1/2 14:1 _:1 12:1 9:3/2 7:1/2
+alarm = 14:1/2 15:1/2 21:2 19:1 17:1/2 16:1/2 14:1 _:1
+splice = _:1 3:1/2 2:1/2 1:1 9:2 _:1 13:1
+rack #r #s #f = gate 0.63 [r:1 _:1/2 r:1/2 s:1 f:3/4 r:1/4 _:1 r:1/2 s:1/2 f:1]
+belt = rack -22 -21 -15 rack -22 -19 -14 rack -26 -24 -19 rack -27 -23 -20
+fork = rack -19 -17 -12 rack -17 -15 -10 rack -21 -19 -14 rack -27 -23 -20
+drive = 0:1 _:1 0:1/2 _:1/2 0:1 _:1 0:1/2 _:1 0:1/2
+back = _:1 0:1 _:2 0:1 _:1 vel 0.5 [0:1/2 0:1/2]
+ratchet = [0:1/2 _:1/2 vel 0.48 [0:1/2] _:1/2]*3 0:1/2 0:1/2
+rivets = 14:1/2 _:1 15:1/2 _:1 21:1 _:1 19:1/2 _:3/2
+transmitter: vel 0.7 [packet] _:21 vel 0.84 [packet echoes packet splice]
+  _:14 vel 0.68 [echoes splice] vel 0.93 [alarm echoes packet splice]
+  vel 0.82 [packet alarm echoes splice] _:14 vel 0.64 [packet] _:7
+crane: _:7 vel 0.75 [rivets]*3 _:14 vel 0.54 [rivets]*2 vel 0.68 [rivets]*4
+  _:7 vel 0.8 [rivets]*3 _:14 vel 0.72 [rivets]*2 vel 0.56 [rivets]*4
+motor: vel 0.71 [belt] vel 0.82 [belt] vel 0.63 [-22:7 -22:7 -26:7 -27:7]
+  vel 0.91 [fork] vel 0.86 [belt] vel 0.7 [belt]
+piston: vel 0.65 [drive]*4 vel 0.88 [drive]*4 _:14 vel 0.52 [drive]*2 vel 0.94 [drive]*8 vel 0.69 [drive]*4
+brake: _:14 vel 0.55 [back]*2 vel 0.75 [back]*4 _:28 vel 0.81 [back]*8 vel 0.55 [back]*2 _:14
+teeth: vel 0.56 [ratchet]*8 _:28 vel 0.8 [ratchet]*8 vel 0.54 [ratchet]*4
