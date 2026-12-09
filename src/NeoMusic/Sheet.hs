@@ -205,18 +205,50 @@ engrave perf view score = do
     emit _ _ _ _ 0 _ = ""
     emit gap first (front, back) at remaining ps =
       let bar = fromIntegral (meter view)
-          boundary = (fromInteger (floor (at / bar)) + 1) * bar
+          start = fromInteger (floor (at / bar)) * bar
+          boundary = start + bar
           allowed = min remaining (boundary - at)
-          choices = [(6, "1."), (4, "1"), (3, "2."), (2, "2"), (3 / 2, "4."), (1, "4"), (3 / 4, "8."), (1 / 2, "8"), (3 / 8, "16."), (1 / 4, "16"), (1 / 8, "32")]
-          -- Prefer values aligned to their undotted beat unit for readable rhythm.
-          fitting = [(value, s) | (value, s) <- choices, value <= allowed, denominator (at / base value) == 1]
+          -- The longest value that reads conventionally here (a 32nd always does).
+          fitting = [(value, s) | (value, s) <- choices, value <= allowed, readable (not (null ps)) (at - start) value (value == remaining)]
           (d, spelling) = case fitting of x : _ -> x; [] -> (1 / 8, "32")
-          base value = if value `elem` [6, 3, 3 / 2, 3 / 4, 3 / 8] then value * 2 / 3 else value
           chord = case ps of [] -> gap; [p] -> pitch p; _ -> "<" ++ unwords (map pitch ps) ++ ">"
           tie = if not (null ps) && d < remaining then "~" else ""
           barline = if at + d == boundary then " | " else " "
           marked = (if first then front else "") ++ (if d == remaining then back else "")
        in chord ++ spelling ++ (if null ps then "" else marked) ++ tie ++ barline ++ emit gap False (front, back) (at + d) (remaining - d) ps
+    choices = [(6, "1."), (4, "1"), (3, "2."), (2, "2"), (3 / 2, "4."), (1, "4"), (3 / 4, "8."), (1 / 2, "8"), (3 / 8, "16."), (1 / 4, "16"), (1 / 8, "32")]
+    -- Rhythm spelling by the usual rules for simple time (as in Gould, Behind
+    -- Bars). A value may be written at beat p of the bar (p from 0) when:
+    --  * a beat or longer, it starts on a beat and does not hide the half bar
+    --    of 4/4 or 6/4 unless it starts the bar; a dotted quarter may start on
+    --    any beat (q q. e q);
+    --  * shorter than a beat, it starts on half its undotted unit and stays
+    --    inside one unit twice as long, so 8. 16, 16 8. and 16 8 16 inside a
+    --    beat (a rest starts on its own unit);
+    --  * off the beat, a note syncopates as a quarter or dotted quarter only
+    --    inside its half bar (8 4 8, 8 4.), and is otherwise tied at the beat;
+    --    rests never syncopate;
+    --  * a value ending off its unit's grid ends the note: 4. 8, never 4.~16.
+    -- Positions are measured from the bar, so every bar of 3/4 reads alike.
+    readable note p value closes = closing && placed
+      where
+        end = p + value
+        unit = if value `elem` [6, 3, 3 / 2, 3 / 4, 3 / 8] then value * 2 / 3 else value
+        closing = closes || aligned (min unit 1) end
+        placed
+          | aligned 1 p && value >= 1 = p == 0 || value == 3 / 2 || null [h | h <- halfBar, p < h, h < end]
+          | value < 1 = aligned (if note then unit / 2 else unit) p && within (2 * unit)
+          | otherwise = note && aligned (1 / 2) p && value `elem` [1, 3 / 2] && within syncopation
+        within size = ceiling (end / size) - floor (p / size) == (1 :: Integer)
+    aligned unit x = denominator (x / unit) == 1
+    beats = fromIntegral (meter view) :: Rational
+    halfBar = [beats / 2 | even (meter view), meter view >= 4]
+    -- Where an off-beat note may syncopate: its half bar, the bar of 2/4, or
+    -- else only its own beat.
+    syncopation
+      | even (meter view) && meter view >= 4 = beats / 2
+      | meter view == 2 = 2
+      | otherwise = 1
 
 -- Greedy interval partition: each lane is monophonic; chord events stay intact.
 separate :: [(Staff, Rational, Rational, [Int], Event)] -> [[(Staff, Rational, Rational, [Int], Event)]]

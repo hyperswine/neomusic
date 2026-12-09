@@ -1162,6 +1162,24 @@ scoreGroup = Group "NeoMusic score and views"
       assert (isLeft (parseSoundsWith noAssets "sound r = releases \"inst.sfz\""))
       assert (isLeft (parseSoundsWith assets "sound releases = sine"))
       assert (isLeft (parseSoundsWith assets "sound r = release \"inst.sfz\"")))
+  , ("staff spells rhythm by the beat and the half bar", withTests 1 $ property $ do
+      let engraved m src = do
+            doc <- evalEither (parseDocument (header ++ "meter " ++ show (m :: Int) ++ "\nright: " ++ src ++ "\n"))
+            evalEither (engrave (performance doc) ((sheetView doc) {numbers = False}) (score doc))
+      four <- engraved 4 $ "_:3/2 7:3/2 4:1  _:1/2 9:3/2 7:2  0:1/2 2:1 4:1/2 5:2  0:1 2:2 4:1  0:1 2:3/2 4:1/2 5:1"
+        ++ "  0:1/4 2:3/4 4:1/4 5:1/2 7:1/4 9:2  0:1 _:3/2 2:1 4:1/2  0:7/4 2:1/4 4:2  _:3 0:2 _:3"
+      assert (all (`isInfixOf` four)
+        -- Off the beat: tied at the half bar, or syncopated inside it.
+        [ "r4. g'8~ g'4 e'4 | r8 a'4. g'2 |", "c'8 d'4 e'8 f'2 |"
+        -- On it: q h q keeps the half bar; a dotted quarter may start on any beat.
+        , "c'4 d'4~ d'4 e'4 |", "c'4 d'4. e'8 f'4 |"
+        -- Inside a beat, 16 8. and 16 8 16; a tie lands on the beat.
+        , "c'16 d'8. e'16 f'8 g'16 a'2 |", "c'4~ c'8. d'16 e'2 |"
+        -- Rests show the half bar and never syncopate.
+        , "c'4 r4. d'4 e'8 |", "r2. c'4~ | c'4 r4 r2 |" ])
+      -- Positions count from the bar, so every bar of 3/4 reads alike.
+      three <- engraved 3 "0:3  0:3  0:1 2:2  0:2 2:1  _:1/2 0:1 2:3/2"
+      assert ("c'2. | c'2. | c'4 d'2 | c'2 d'4 | r8 c'8~ c'8 d'8~ d'4 |" `isInfixOf` three))
   , ("LilyPond golden views", withTests 1 $ property $ do
       mapM_ (\name -> do
         source <- evalIO (readFile ("examples/neomusic/"++name++".neomusic"))
