@@ -7,7 +7,7 @@ module NeoMusic.Score
   , addPitch, scaleStrength, strengthAcross, scaleLevel, levelAcross, dynamicsAcross, pitchAcross, addLag, lagAcross, glide, vel, pitchParts, bendMotion, swellMotion, vibrates
   , BeatEvent(..), n, chord, rest, hit, hush, transpose, invert, retro, stretch
   , withRhythm, withGate, scaleGate, staccato, pedal
-  , mapPhrases, scaleScore, reverseScore, ensemble, conductorTrack, arrange, conductorOf, withoutTempo, tempoClash, scoreLength, flatten, validate, chokeOnsets, eventGroups, render, beatSeconds, writeAudio, writeAudioWith, writeAudioEncoded, writeAudioLoop
+  , mapPhrases, scaleScore, reverseScore, ensemble, conductorTrack, arrange, conductorOf, withoutTempo, tempoClash, scoreLength, flatten, validate, validateWith, scoreSummary, chokeOnsets, eventGroups, render, beatSeconds, writeAudio, writeAudioWith, writeAudioEncoded, writeAudioLoop
   , defaultInstrument, defaultPerformance
   ) where
 
@@ -554,14 +554,20 @@ overlap (a,da,sa) (b,db,sb) = da > 0 && db > 0 && a < b+db && b < a+da
 -- | Check a performance against a score without rendering it: tempo, every
 -- declared instrument, and that every line names a declared instrument.
 validate :: Performance -> Score -> Either String ()
-validate performance score = do
+validate = validateWith True
+
+-- | 'validate', optionally leaving the instruments' recordings unchecked ('A.validVoiceWith').
+-- Asset-free @check@ passes 'False' because its recordings are placeholders for files it
+-- does not open.
+validateWith :: Bool -> Performance -> Score -> Either String ()
+validateWith recordings performance score = do
   _ <- flatten score
   unless (positive (bpm performance)) (Left "tempo must be finite and positive")
   forM_ (M.toList (instruments performance)) $ \(name, i) -> do
     let Tuning base r = tuning i
         context message = "instrument " ++ name ++ ": " ++ message
     unless (positive base && positive r) (Left (context "tuning must be finite and positive"))
-    either (Left . context) Right (A.validVoice (timbre i))
+    either (Left . context) Right (A.validVoiceWith recordings (timbre i))
     unless (finite (gain i) && gain i >= 0) (Left (context "gain must be finite and nonnegative"))
     unless (finite (pan i) && abs (pan i) <= 1) (Left (context "pan must be within -1..1"))
     unless (finite (send i) && send i >= 0 && send i <= 1) (Left (context "reverb send must be within 0..1"))
@@ -622,32 +628,62 @@ chokeOnsets performance score es = mapM choked tagged
             || (ChokeGroup `elem` chokes j && instrument w == instrument e && any (`elem` groups) groups')
       in wanted && onset w > onset e && seconds (start w) < ringsUntil i e
 
+-- | One sounding pitch of a written event, timed in seconds: everything 'render' needs
+-- of a note that does not depend on the instrument's recordings.
+data Slot = Slot
+  { slotHz :: Double, slotStart :: Double, slotLength :: Double
+  , slotPitch :: A.Contour, slotLoud :: A.Contour }
+
+-- | Beats become seconds here, once, for the whole score: one list of slots per event (one
+-- per pitch), and the score's length. This is the only place score time meets the tempo,
+-- and it reads no recording, so @check@ and 'render' share it instead of each carrying a
+-- beats-to-seconds conversion that could drift apart.
+schedule :: Performance -> Score -> Rational -> [BeatEvent] -> Either String [[Slot]]
+schedule performance score total es = do
+  let clock = timeMap score
+      seconds = beatSeconds performance score
+  -- Constant pitch terms become frequency; strength is explicit. Only the
+  -- varying parts reach the engine's per-sample path.
+  slots <- sequence [ sequence
+      [ (\pitchMod -> Slot hz (seconds (onset e + lag ev))
+           (seconds (onset e + lag ev + dur ev * gate ev) - seconds (onset e + lag ev))
+           (musical pitchMod) loud)
+          <$> pitchContour octavesPerStep soundingBeats varyingPitch
+      | step <- pitches ev
+      , let octavesPerStep = logBase 2 (ratio (tuning i))
+            soundingBeats = fromRational (dur ev * gate ev)
+            (_, _, varyingPitch) = pitchParts (pitchShift ev)
+            varyingLevel = level ev
+            hz = eventFrequency (tuning i) ev step
+            loud = if varyingLevel == Const 1 then A.Flat 1 else musical (contour 0 soundingBeats varyingLevel)
+            musical = clockContour clock (onset e + lag ev) (dur ev * gate ev) ]
+    | e <- es, let ev = event e, let i = instruments performance M.! instrument e ]
+  unless (all (\s -> finite (slotStart s) && positive (slotLength s) && positive (slotHz s)) (concat slots)
+          && finite (seconds total)) (Left "score time or pitch cannot be represented in seconds and Hz")
+  pure slots
+
+-- | What @check@ reports without opening any recording: the number of notes (each pitch of a
+-- chord counts) and the score's length in seconds, before release and reverb tails. It
+-- validates exactly as 'render' does, except for the recordings ('validateWith'), and skips
+-- the choke timing, which needs the release lengths the recordings give.
+scoreSummary :: Performance -> Score -> Either String (Int, Double)
+scoreSummary performance score = do
+  validateWith False performance score
+  (total, es) <- flatten score
+  slots <- schedule performance score total es
+  pure (length (concat slots), beatSeconds performance score total)
+
 -- | Beats become seconds here, once, for the whole score.
 render :: Performance -> Score -> Either String A.Timeline
 render performance score = do
   validate performance score
   (total,es) <- flatten score
   chokedAt <- chokeOnsets performance score es
-  let clock = timeMap score
-      seconds = beatSeconds performance score
-  -- Constant pitch terms become frequency; strength is explicit. Only the
-  -- varying parts reach the engine's per-sample path.
-  ns <- sequence [ (\pitchMod -> A.Note (seconds (onset e + lag ev)) hz
-               (seconds (onset e + lag ev + dur ev * gate ev) - seconds (onset e + lag ev))
-               (timbre i) (vel ev) (gain i) (pan i) (send i) (musical pitchMod) loud (Just (instrument e))
-               ((\c -> seconds c - seconds (onset e + lag ev)) <$> choke))
-                 <$> pitchContour octavesPerStep soundingBeats varyingPitch
-           | (e, choke) <- zip es chokedAt, let ev = event e, let i = instruments performance M.! instrument e, step <- pitches ev
-           , let octavesPerStep = logBase 2 (ratio (tuning i))
-                 soundingBeats = fromRational (dur ev * gate ev)
-                 (_, _, varyingPitch) = pitchParts (pitchShift ev)
-                 varyingLevel = level ev
-                 hz = eventFrequency (tuning i) ev step
-                 loud = if varyingLevel == Const 1 then A.Flat 1 else musical (contour 0 soundingBeats varyingLevel)
-                 musical = clockContour clock (onset e + lag ev) (dur ev * gate ev) ]
-  unless (all (\v -> finite (A.start v) && positive (A.duration v) && positive (A.hz v)) ns
-          && finite (seconds total)) (Left "score time or pitch cannot be represented in seconds and Hz")
-  pure (A.Timeline (seconds total) ns)
+  slots <- schedule performance score total es
+  let ns = [ A.Note (slotStart s) (slotHz s) (slotLength s) (timbre i) (vel ev) (gain i) (pan i) (send i) (slotPitch s) (slotLoud s)
+               (Just (instrument e)) ((\c -> beatSeconds performance score c - slotStart s) <$> choke)
+           | (e, choke, ss) <- zip3 es chokedAt slots, let ev = event e, let i = instruments performance M.! instrument e, s <- ss ]
+  pure (A.Timeline (beatSeconds performance score total) ns)
 
 -- | Where a written beat falls in seconds: the one place the clock meets the
 -- tempo, shared by 'render' and anything that measures a render by beats.

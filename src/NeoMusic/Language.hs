@@ -6,7 +6,7 @@
 -- document; a document's own definitions shadow it. See docs/2026-10-13-NEOMUSIC-PRELUDE.md.
 module NeoMusic.Language
   ( Document(..), SheetView(..), Staff(..), Assets(..), noAssets
-  , parseDocument, parseDocumentWith, documentAssets, loadDocument
+  , parseDocument, parseDocumentWith, checkDocument, documentAssets, loadDocument, checkAssets
   , parseSounds, parseSoundsWith, prettyScore, pitchNumber ) where
 
 import Control.Monad (foldM, forM_, unless, void, when)
@@ -17,7 +17,7 @@ import Data.Ratio ((%), numerator, denominator)
 import qualified NeoMusic.Audio as A
 import qualified NeoMusic.Pitch as A
 import NeoMusic.Prelude (preludeSource)
-import NeoMusic.Recording (Recording, SampleSet, findFile, missingRecording, readRecording, readSampleSet)
+import NeoMusic.Recording (Recording (..), SampleSet (..), findFile, missingRecording, readRecording, readSampleSet)
 import System.FilePath (takeDirectory)
 import NeoMusic.Score
 import Text.Parsec hiding (Line, label, token)
@@ -273,8 +273,26 @@ voiceWords = ["tone","noise","plucked","sampled","releases","gain","bend","lowpa
 -- writes: instruments (SFZ files) and rooms (impulse responses).
 data Assets = Assets { sampleSets :: M.Map FilePath SampleSet, rooms :: M.Map FilePath Recording }
 
+-- | Where a document's recordings come from while it is read: loaded ('Loaded'), or left as
+-- placeholders ('Deferred') because the caller will not open any file.
+data Recordings = Loaded Assets | Deferred
+
+-- | A stand-in for an unread SFZ map or room file: the path as written and no contents. It
+-- is a typed reference, never a dummy sound; any full check ('A.validVoice', 'A.validMix')
+-- rejects it as having no regions or an empty impulse, so it cannot be rendered by mistake.
+placeholderSet :: FilePath -> SampleSet
+placeholderSet p = SampleSet p []
+
+placeholderRoom :: FilePath -> Recording
+placeholderRoom p = Recording p 1 0 Nothing []
+
 noAssets :: Assets
 noAssets = Assets M.empty M.empty
+
+-- | Whether a 'Recordings' holds real files, so the checks that read them apply.
+readsFiles :: Recordings -> Bool
+readsFiles (Loaded _) = True
+readsFiles Deferred = False
 
 -- | A quoted path: @"halls/st george.wav"@.
 quoted :: Parser String
@@ -302,17 +320,40 @@ documentAssets input = do
 loadDocument :: [FilePath] -> FilePath -> IO (Either String Document)
 loadDocument dirs path = do
   input <- readFile path
-  case documentAssets input of
+  loaded <- loadAssets dirs path input
+  pure (loaded >>= \assets -> parseDocumentWith assets input)
+
+-- | Find and read every recording a document names (headers only). The first missing or
+-- unreadable one is the error, and it names the file.
+loadAssets :: [FilePath] -> FilePath -> String -> IO (Either String Assets)
+loadAssets dirs path input = case documentAssets input of
+  Left e -> pure (Left e)
+  Right (sets, roomFiles) -> do
+    let locate p = maybe (Left (missingRecording p)) Right
+                     <$> findFile (takeDirectory path) dirs p
+    loadedSets <- mapM (\p -> locate p >>= either (pure . Left) (readSampleSet dirs) >>= pure . fmap ((,) p)) sets
+    loadedRooms <- mapM (\p -> locate p >>= either (pure . Left) readRecording >>= pure . fmap ((,) p)) roomFiles
+    pure $ do
+      ss <- sequence loadedSets
+      rs <- sequence loadedRooms
+      pure (Assets (M.fromList ss) (M.fromList rs))
+
+-- | @check --assets@: the score check first ('checkDocument'), so a score or declaration
+-- error is reported even when the recordings are missing too, then the recordings the
+-- document declares (unused ones included): each SFZ map and WAV header is read as
+-- 'loadDocument' would, and a room's impulse must be nonempty. The summary is the plain
+-- check's, so the two modes agree on count and duration. Sample audio is not decoded and
+-- no note is matched to a region: that stays a render-time check.
+checkAssets :: [FilePath] -> FilePath -> IO (Either String (Int, Double))
+checkAssets dirs path = do
+  input <- readFile path
+  case checkDocument input of
     Left e -> pure (Left e)
-    Right (sets, roomFiles) -> do
-      let locate p = maybe (Left (missingRecording p)) Right
-                       <$> findFile (takeDirectory path) dirs p
-      loadedSets <- mapM (\p -> locate p >>= either (pure . Left) (readSampleSet dirs) >>= pure . fmap ((,) p)) sets
-      loadedRooms <- mapM (\p -> locate p >>= either (pure . Left) readRecording >>= pure . fmap ((,) p)) roomFiles
-      pure $ do
-        ss <- sequence loadedSets
-        rs <- sequence loadedRooms
-        parseDocumentWith (Assets (M.fromList ss) (M.fromList rs)) input
+    Right summary -> do
+      loaded <- loadAssets dirs path input
+      -- Parsing again with the real recordings runs the checks that need them: a map with no
+      -- regions, a mono/stereo recording, an empty room impulse.
+      pure (loaded >>= \assets -> parseDocumentWith assets input >> pure summary)
 
 -- | @sound NAME [from BASE] parts...@ or @sound NAME = voice@.
 soundParser :: Parser (Name, SoundDef)
@@ -415,8 +456,8 @@ constant = modAtom >>= \m -> case m of
 -- | Resolve a file's sounds: a classic sound from its base (another sound in
 -- the file or a preset; without @from@, the built-in @basic@), a voice from
 -- the sounds it names. In any order, but without cycles.
-resolveSounds :: Assets -> [(Int, (Name, SoundDef))] -> Either String (M.Map Name A.Voice)
-resolveSounds assets defs = do
+resolveSounds :: Recordings -> [(Int, (Name, SoundDef))] -> Either String (M.Map Name A.Voice)
+resolveSounds recordings defs = do
   let names = [name | (_, (name, _)) <- defs]
   unless (length names == length (nub names)) (Left "duplicate sound")
   forM_ names $ \name -> when (name `elem` voiceWords) (Left ("a sound cannot be named " ++ name))
@@ -437,17 +478,19 @@ resolveSounds assets defs = do
                   _ -> within (Left ("only a classic sound can be adjusted part by part, and " ++ b ++ " is a voice"))
               A.Classic <$> within (applyParts start parts)
             VoiceSound e -> voiceOf deeper e
-          either (Left . (("sound " ++ name ++ ": ") ++)) Right (A.validVoice voice)
+          either (Left . (("sound " ++ name ++ ": ") ++)) Right (A.validVoiceWith (readsFiles recordings) voice)
           pure voice
       voiceOf lookupSound e = case e of
         VLeaf v -> Right v
         VWrap f x -> f <$> voiceOf lookupSound x
         VMix a b -> (A.:&) <$> voiceOf lookupSound a <*> voiceOf lookupSound b
         VRef other -> lookupSound other
-        VSampled p -> maybe (Left ("recordings are not loaded: " ++ p ++ " (read the document with loadDocument, as neo-music does)"))
-                        (Right . A.Sampled) (M.lookup p (sampleSets assets))
-        VReleases p -> maybe (Left ("recordings are not loaded: " ++ p ++ " (read the document with loadDocument, as neo-music does)"))
-                         (Right . A.Releases) (M.lookup p (sampleSets assets))
+        VSampled p -> A.Sampled <$> setFor p
+        VReleases p -> A.Releases <$> setFor p
+      setFor p = case recordings of
+        Deferred -> Right (placeholderSet p)
+        Loaded assets -> maybe (Left ("recordings are not loaded: " ++ p ++ " (read the document with loadDocument, as neo-music does)"))
+                           Right (M.lookup p (sampleSets assets))
   M.fromList <$> mapM (\name -> (,) name <$> resolve [] name) names
 
 -- | A base sound with its parts replaced. Any @osc@ lines replace all the base's
@@ -476,10 +519,13 @@ parseSounds :: String -> Either String (M.Map Name A.Voice)
 parseSounds = parseSoundsWith noAssets
 
 parseSoundsWith :: Assets -> String -> Either String (M.Map Name A.Voice)
-parseSoundsWith assets input = do
+parseSoundsWith = parseSoundsFrom . Loaded
+
+parseSoundsFrom :: Recordings -> String -> Either String (M.Map Name A.Voice)
+parseSoundsFrom recordings input = do
   let ls = sourceLines input
   defs <- mapM (\(i, s) -> (,) i <$> runLine i soundParser s) [(i, s) | (i, s) <- ls, takeWord s == "sound"]
-  resolveSounds assets defs
+  resolveSounds recordings defs
 
 -- | Parse a file's definitions. @outer@ gives the kinds of functions defined
 -- outside it (the prelude, for a document); the file's own names shadow them.
@@ -510,11 +556,24 @@ parseDocument :: String -> Either String Document
 parseDocument = parseDocumentWith noAssets
 
 parseDocumentWith :: Assets -> String -> Either String Document
-parseDocumentWith assets input = do
+parseDocumentWith = parseDocumentFrom . Loaded
+
+-- | A document read without opening any recording ('Deferred'), for @check@: the same
+-- parse, sound resolution and validation as 'parseDocumentWith', with each recording left a
+-- placeholder. The result is for 'scoreSummary' only; it cannot be rendered. Reading the
+-- recordings later and parsing again, rather than patching them in, keeps one code path
+-- for every declaration error.
+checkDocument :: String -> Either String (Int, Double)
+checkDocument input = do
+  doc <- parseDocumentFrom Deferred input
+  scoreSummary (performance doc) (score doc)
+
+parseDocumentFrom :: Recordings -> String -> Either String Document
+parseDocumentFrom recordings input = do
   (fromPreludeDefs, preludeKinds) <- prelude
   let ls = sourceLines input
   (defs, kinds) <- parseDefinitions False preludeKinds ls
-  sounds <- (`M.union` M.map A.Classic presets) <$> parseSoundsWith assets input
+  sounds <- (`M.union` M.map A.Classic presets) <$> parseSoundsFrom recordings input
   let nonbindings = [(i,s) | (i,s) <- ls, not (isBinding s)]
       initial = (defaultPerformance, SheetView 4 "C" M.empty True, tuning defaultInstrument, [], [])
       env = Env defs fromPreludeDefs False M.empty []
@@ -526,7 +585,7 @@ parseDocumentWith assets input = do
                    checked <- if name == "conductor" then conductorTrack part else pure part
                    pure (name, checked)) voices
   result <- ensemble parts
-  validate perf result
+  validateWith (readsFiles recordings) perf result
   pure (Document perf view result)
   where
     readStatement kinds sounds (p,v,t,vs,seen) (line,s) = do
@@ -559,12 +618,12 @@ parseDocumentWith assets input = do
           singleton first
           (rv, room) <- runLine line reverbParser s >>= id
           let m = (mix p) {A.mixReverb = rv, A.mixRoom = room}
-          either (Left . (("line " ++ show line ++ ": ") ++)) Right (A.validMix m)
+          either (Left . (("line " ++ show line ++ ": ") ++)) Right (A.validMixWith (readsFiles recordings) m)
           pure (p {mix = m},v,t,vs,first:seen)
         "master" -> do
           singleton first
           m <- runLine line (masterParser line (mix p)) s >>= id
-          either (Left . (("line " ++ show line ++ ": ") ++)) Right (A.validMix m)
+          either (Left . (("line " ++ show line ++ ": ") ++)) Right (A.validMixWith (readsFiles recordings) m)
           pure (p {mix = m},v,t,vs,first:seen)
         "instrument" -> do
           (name,preset,attrs) <- runLine line instrumentParser s
@@ -605,8 +664,10 @@ parseDocumentWith assets input = do
             "predelay" -> Right rv {A.preDelay = x}
             _ -> Left ("unknown reverb setting: " ++ field)) base fields
           Just path -> do
-            impulse <- maybe (Left ("recordings are not loaded: " ++ path ++ " (read the document with loadDocument, as neo-music does)"))
-                         Right (M.lookup path (rooms assets))
+            impulse <- case recordings of
+              Deferred -> Right (placeholderRoom path)
+              Loaded assets -> maybe (Left ("recordings are not loaded: " ++ path ++ " (read the document with loadDocument, as neo-music does)"))
+                                 Right (M.lookup path (rooms assets))
             room <- foldM (\r (field, x) -> case field of
               "wet" -> Right r {A.roomWet = x}
               "predelay" -> Right r {A.roomPreDelay = x}

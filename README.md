@@ -64,8 +64,15 @@ rock needs bsdtar or 7z):
 ```sh
 python3 scripts/fetch-samples.py --samples ~/neomusic-samples --fetch   # ~5 GB download
 export NEOMUSIC_SAMPLES=~/neomusic-samples
-cabal run neo-music -- check examples/neomusic/orchestral-recorded.neomusic
+cabal run neo-music -- check --assets examples/neomusic/orchestral-recorded.neomusic
 ```
+
+`check` alone validates the score and its sound settings without opening any
+recording, so it works on a clean install. `check score.neomusic --assets`
+also reads the declared SFZ maps and WAV headers (and a room's impulse) and
+fails naming the first missing or invalid file; use that to verify a sample
+pack. Playback, render-time region coverage and audio decoding are not part of
+either check.
 
 `--only vsco|rooms|acoustic|rock|bass` fetches one library: VSCO 2 Community Edition
 (CC0; the 2,358 files the maps use are extracted), the OpenAIR Jack Lyons

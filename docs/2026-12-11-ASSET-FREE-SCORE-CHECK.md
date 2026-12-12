@@ -1,6 +1,6 @@
 # Check a score without loading recordings
 
-Proposal, 2026-12-11.
+Proposal, 2026-12-11. Implemented 2026-12-12 (see [As implemented](#as-implemented)).
 
 ## Why
 
@@ -36,3 +36,14 @@ Both modes leave playback, waveform generation, clipping, and loop seams to the 
 | Valid score with a tiny valid SFZ/WAV and room fixture | Pass | Pass with identical count and duration |
 
 Use small local fixtures, not downloaded packs. Include an unused sampled sound in a fixture and assert the plain path never invokes the asset resolver. Retain the existing audio goldens to catch accidental changes to releases, choking, or the rendered mix.
+
+## As implemented
+
+`neo-music check score.neomusic` calls the pure `Language.checkDocument`, which takes no search path and so cannot reach the loaders. `check score.neomusic --assets` is `Language.checkAssets` and the new `Cli.CheckAssets` invocation. `Cli.Check` and `loadDocument` / `parseDocumentWith` / `parseDocument` keep their meaning, so `play`, `render`, `analyze` and the exports are untouched.
+
+- **Deferred recordings.** `Language` reads a document with either loaded `Assets` or `Deferred`. Deferred, a `sampled` / `releases` leaf becomes a `SampleSet` with the path as written and no regions, and a `reverb space` becomes a `Room` whose impulse is a zero-frame `Recording` of that path. Sound resolution, cycles, unknown sounds, shapers (`pan`, `gain`, ...), reverb and master settings, instruments and the score are checked as always. The placeholders are never a dummy synth: the full checks reject them as having no regions or an empty impulse, so a deferred document fails loudly if it is ever rendered.
+- **What is skipped.** `A.validVoiceWith` and `A.validMixWith` take a flag that leaves out only the recording checks (regions present, trigger=release regions, mono or stereo, nonempty room impulse); `Score.validateWith` passes it on. `validVoice`, `validMix` and `validate` are the flag-on versions.
+- **One timing path.** `Score.schedule` turns flattened events into per-pitch `Slot`s (Hz, start and length in seconds, pitch and level contours) and does the representability check. `render` attaches voices and choke timing to those slots; `Score.scoreSummary` counts them and reads the length from `beatSeconds`. Choke timing needs release lengths, which come from recordings, so `check` does not compute it.
+- **`--assets`.** After the same score check passes, it reads every declared recording with the existing path search and loaders (unused declarations included), then parses once more with those recordings, which runs the checks that need them. Score and declaration errors therefore come first and are identical in both modes; a missing or bad file is named (`recording not found: ...`, or the path before the reason). On success it prints the plain check's summary. Sample audio is not decoded and notes are not matched to regions.
+- **Tests.** `test/CheckTests.hs` covers the table above: bundled scores against the old render-based summary, absent packs, score and declaration errors with and without packs, a malformed WAV, an empty room impulse, and a tiny valid pack whose `--assets` summary equals a full render's. `test/CliTests.hs` covers `--assets` parsing. The existing audio goldens run unchanged.
+- **Docs.** The README's recorded-orchestra command now uses `check --assets`. Older dated design notes that show `check` on recorded scores are left as the record of their day; with packs installed their output is unchanged.
