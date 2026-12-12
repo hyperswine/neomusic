@@ -3,7 +3,7 @@
 -- beats, scores or pieces. Every front end lowers to a 'Timeline' first.
 module NeoMusic.Audio
   ( -- * Voices
-    Voice(..), validVoice, percussive, expandClassic, voiceTail, reaching
+    Voice(..), validVoice, validVoiceWith, percussive, expandClassic, voiceTail, reaching
   , Recording, SampleSet, Room(..)
     -- * Patches
   , Wave(..), Osc(..), Patch(..), validPatch
@@ -14,7 +14,7 @@ module NeoMusic.Audio
     -- * Physical timeline
   , Note(..), Timeline(..), Contour(..), ClockSegment(..), note, contourAt, contourBounds
     -- * Mixing and export
-  , Reverb(..), Mix(..), noReverb, hall, defaultMix, validMix
+  , Reverb(..), Mix(..), noReverb, hall, defaultMix, validMix, validMixWith
   , takeNumbers, noteTail, chokeTime, Planned(..), planned, mixNotes, partStems, convolve, convolveTwo
   , renderTimelineMix, renderTimelinePremaster, partStemName, writeTimelineMix, writeTimelineMixWith, writeTimelineMixEncoded
   , Loop(..), loopTimeline, writeTimelineLoop
@@ -409,40 +409,48 @@ expandClassic p = bent (Gain (amp p) (withHighpass (Lowpass (cutoff p) (resonanc
         scaled v = if oscGain o == 1 then v else Gain (K (oscGain o)) v
         spread v = if unison o == 1 then v else Unison (unison o) (detuneCents o) (stereoWidth p) v
 
+-- | Whether a voice can play. The recordings inside it (the regions of a 'Sampled' or
+-- 'Releases' set) are checked too.
 validVoice :: Voice -> Either String ()
-validVoice voice = busShape voice >> case voice of
-  Bus v -> validVoice v
+validVoice = validVoiceWith True
+
+-- | 'validVoice', optionally leaving the recordings unchecked. Asset-free @check@ passes
+-- 'False': its sets are empty placeholders for files it must not open, and the full
+-- check would reject them as having no regions. Every shaper above them is still checked.
+validVoiceWith :: Bool -> Voice -> Either String ()
+validVoiceWith recordings voice = busShape voice >> case voice of
+  Bus v -> validVoiceWith recordings v
   Tone w -> unless (w /= NoiseWave) (Left "noise is a source of its own, not a tone")
   Noise -> pure ()
   Plucked d b -> unless (positive d && unitRange b) (Left "a plucked string needs a positive decay and brightness within 0..1")
-  Gain m v -> modOk m >> validVoice v
-  Bend m v -> modOk m >> validVoice v
+  Gain m v -> modOk m >> validVoiceWith recordings v
+  Bend m v -> modOk m >> validVoiceWith recordings v
   Lowpass m r v -> do
     modOk m
     unless (nonNegative r && r < 1) (Left "resonance must be within 0..1 (below 1)")
-    validVoice v
-  Highpass m v -> modOk m >> validVoice v
+    validVoiceWith recordings v
+  Highpass m v -> modOk m >> validVoiceWith recordings v
   Bandpass m w v -> do
     modOk m
     unless (positive w) (Left "a band's width must be positive")
-    validVoice v
+    validVoiceWith recordings v
   Drive m v -> do
     modOk m
     let (lo, _) = modBounds m
     unless (lo >= 0) (Left "drive must be nonnegative")
-    validVoice v
+    validVoiceWith recordings v
   Unison n c w v -> do
     unless (n >= 1 && nonNegative c && unitRange w) (Left "unison needs at least 1 copy, a nonnegative detune and width within 0..1")
-    validVoice v
+    validVoiceWith recordings v
   Pan m v -> do
     modOk m
     let (lo, hi) = modBounds m
     unless (lo >= -1 && hi <= 1) (Left "pan must stay within -1..1")
-    validVoice v
-  a :& b -> validVoice a >> validVoice b
+    validVoiceWith recordings v
+  a :& b -> validVoiceWith recordings a >> validVoiceWith recordings b
   Classic p -> validPatch p
-  Sampled set -> recorded set
-  Releases set -> do
+  Sampled set -> when recordings (recorded set)
+  Releases set -> when recordings $ do
     unless (any regionRelease (setRegions set)) (Left (setPath set ++ ": no regions with trigger=release"))
     recorded set
   where
@@ -734,7 +742,13 @@ hall = Reverb { roomSize = 0.85, damping = 0.4, width = 1, wet = 0.4, preDelay =
 
 -- | The checks every mix must pass before rendering.
 validMix :: Mix -> Either String ()
-validMix mix = do
+validMix = validMixWith True
+
+-- | 'validMix', optionally leaving a recorded room's impulse response unchecked: asset-free
+-- @check@ holds an empty placeholder there (see 'validVoiceWith'), while the room's wet and
+-- pre-delay settings are still checked.
+validMixWith :: Bool -> Mix -> Either String ()
+validMixWith recordings mix = do
   let rv = mixReverb mix
   unless (mixRate mix >= 8000 && mixRate mix <= 192000) (Left "sample rate must be 8000..192000")
   unless (all unitRange [roomSize rv, damping rv, width rv]
@@ -748,9 +762,10 @@ validMix mix = do
     Just room -> do
       unless (wet rv == 0) (Left "a mix has one reverb: a recorded room or the algorithmic reverb, not both")
       unless (nonNegative (roomWet room) && nonNegative (roomPreDelay room)) (Left "room wet and pre-delay must be nonnegative")
-      unless (recordingFrames (roomImpulse room) > 0) (Left "a room's impulse response is empty")
-      unless (length (recordingAudio (roomImpulse room)) `elem` [1, 2])
-        (Left "a room's impulse response must be mono or stereo (convert others first, e.g. examples/neomusic/rooms/make-room.py)")
+      when recordings $ do
+        unless (recordingFrames (roomImpulse room) > 0) (Left "a room's impulse response is empty")
+        unless (length (recordingAudio (roomImpulse room)) `elem` [1, 2])
+          (Left "a room's impulse response must be mono or stereo (convert others first, e.g. examples/neomusic/rooms/make-room.py)")
 
 -- | Dry, normalised to a 0.8 peak, no tail.
 defaultMix :: Int -> Mix

@@ -38,10 +38,16 @@ main = do
     SheetStdout input flags -> readDocument input >>= \doc ->
       orDie (numericPage (plain {showMarks = not (null flags)}) (performance doc) (score doc)) >>= putStr
     Analyze input opts -> analyzeFile opts input
-    Check input -> do
-      doc <- readDocument input
-      timeline <- orDie (S.render (performance doc) (score doc))
-      putStrLn (show (length (A.notes timeline))++" notes, "++show (A.seconds timeline)++" seconds")
+    -- Plain check reads no file but the score (not even NEOMUSIC_SAMPLES): loading
+    -- recordings first would let a missing pack hide a score error.
+    Check input -> readFile input >>= orDie . checkDocument >>= summarize
+    CheckAssets input -> do
+      dirs <- sampleDirs
+      checkAssets dirs input >>= orDie >>= summarize
+
+-- | The line @check@ prints, the same for both modes.
+summarize :: (Int, Double) -> IO ()
+summarize (count, seconds) = putStrLn (show count ++ " notes, " ++ show seconds ++ " seconds")
 
 renderTo :: AudioOpts -> FilePath -> FilePath -> IO ()
 renderTo opts input output = do
@@ -80,8 +86,12 @@ playNow opts input = do
 -- directory in NEOMUSIC_SAMPLES.
 readDocument :: FilePath -> IO Document
 readDocument path = do
-  dirs <- maybe [] (splitOn searchPathSeparator) <$> lookupEnv "NEOMUSIC_SAMPLES"
+  dirs <- sampleDirs
   loadDocument dirs path >>= orDie
+
+-- | The directories in NEOMUSIC_SAMPLES, searched for recordings.
+sampleDirs :: IO [FilePath]
+sampleDirs = maybe [] (splitOn searchPathSeparator) <$> lookupEnv "NEOMUSIC_SAMPLES"
   where
     splitOn c xs = case break (== c) xs of
       (a, []) -> [a | not (null a)]

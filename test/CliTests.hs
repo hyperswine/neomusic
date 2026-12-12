@@ -57,6 +57,11 @@ cliGroup = Group "neo-music command line"
       parseArgs ["sheet", "a.neomusic", "--marks"] === Right (SheetStdout "a.neomusic" ["--marks"])
       parseArgs ["check", "a.neomusic"] === Right (Check "a.neomusic")
       parseArgs ["analyze", "a.neomusic"] === Right (Analyze "a.neomusic" defaultAnalyzeOpts))
+  , ("check takes --assets, and nothing else", unit $ do
+      parseArgs ["check", "a.neomusic", "--assets"] === Right (CheckAssets "a.neomusic")
+      mapM_ (\flags -> assert (isLeft (parseArgs (["check", "a.neomusic"] ++ flags))))
+        [ ["--asset"], ["--assets", "--assets"], ["-o", "a.wav"] ]
+      assert (isLeft (parseArgs ["check", "--assets", "a.neomusic"])))
   , ("analyze takes --bars A-B and --stems DIR, once each, in either order", unit $ do
       let bars = defaultAnalyzeOpts {optBars = Just (29, 36)}
       parseArgs ["analyze", "a.neomusic", "--bars", "29-36"] === Right (Analyze "a.neomusic" bars)

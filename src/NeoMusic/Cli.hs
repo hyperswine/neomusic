@@ -16,6 +16,9 @@ data Invocation
   | SheetStdout FilePath [String]
   | Analyze FilePath AnalyzeOpts
   | Check FilePath
+    -- ^ validate the score and its sound settings, opening no recording
+  | CheckAssets FilePath
+    -- ^ @check --assets@: the same, then every recording the document declares
   deriving (Eq, Show)
 
 -- | Options for @render@ and @play@.
@@ -46,7 +49,8 @@ usage = unlines
   , "       neo-music play song.neomusic [-o out.wav] [audio options]   (no -o: render and play now)"
   , "       neo-music {midi|sheet|hybrid|staff} song.neomusic -o output [sheet/hybrid: --marks] [staff: --pdf --no-numbers]"
   , "       neo-music sheet song.neomusic [--marks]      (numeric sheet to stdout)"
-  , "       neo-music check song.neomusic"
+  , "       neo-music check song.neomusic [--assets]"
+  , "             (the score and its sound settings, opening no recordings; --assets then checks the recordings it declares)"
   , "       neo-music analyze song.neomusic [--bars A-B | --sections N] [--stems DIR]"
   , "             (peaks, master gain, active notes; each part's level in the mix, by window; LUFS)"
   , ""
@@ -81,6 +85,8 @@ parseArgs args = case args of
   "sheet" : input : flags | all (== "--marks") flags -> Right (SheetStdout input flags)
   "analyze" : input : rest -> parseAnalyze input rest
   ["check", input] -> Right (Check input)
+  -- A separate constructor, so code matching on 'Check' keeps its meaning.
+  ["check", input, "--assets"] -> Right (CheckAssets input)
   _ -> Left usage
 
 parseAudio :: Bool -> FilePath -> [String] -> Either String Invocation

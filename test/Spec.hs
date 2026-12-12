@@ -4,6 +4,7 @@ import Control.Monad (unless)
 import Hedgehog (checkParallel)
 import System.Exit (exitFailure)
 import qualified AnalysisTests
+import qualified CheckTests
 import qualified CliTests
 import qualified GoldenTests
 import qualified NeoMusicScoreTests
@@ -16,4 +17,5 @@ main = do
   scoreResult <- checkParallel NeoMusicScoreTests.scoreGroup
   cliResult <- checkParallel CliTests.cliGroup
   goldenResult <- checkParallel GoldenTests.goldenGroup
-  unless (analysisResult && neoMusicResult && scoreResult && cliResult && goldenResult) exitFailure
+  checkResult <- checkParallel CheckTests.checkGroup
+  unless (analysisResult && neoMusicResult && scoreResult && cliResult && goldenResult && checkResult) exitFailure
