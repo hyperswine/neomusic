@@ -10,6 +10,7 @@ module NeoMusic.Cli
   ( Invocation (..), Command (..)
   , AudioOpts (..), defaultAudioOpts, AnalyzeOpts (..), defaultAnalyzeOpts
   , SheetOpts (..), defaultSheetOpts, StaffOpts (..), defaultStaffOpts
+  , SamplesCommand (..), FetchOpts (..), defaultFetchOpts
   , parseArgs, usage, commandHelp, versionText, commands
   , playerCandidates, pickPlayer
   ) where
@@ -17,6 +18,7 @@ module NeoMusic.Cli
 import Data.List (intercalate, isPrefixOf)
 import Data.Version (showVersion)
 import NeoMusic.Audio (audioExtensions)
+import NeoMusic.Samples (FetchOpts (..), SamplesCommand (..), defaultFetchOpts, libraries)
 import qualified Paths_neomusic as Paths
 import System.FilePath (takeExtension)
 import Text.Read (readMaybe)
@@ -43,6 +45,7 @@ data Command
   | ExportStaff FilePath FilePath StaffOpts
     -- ^ LilyPond source, optionally typeset to PDF
   | Analyze FilePath AnalyzeOpts
+  | Samples SamplesCommand
   deriving (Eq, Show)
 
 -- | Options for @render@ and @play@.
@@ -96,6 +99,7 @@ commands =
   , ("render", "write a score as audio")
   , ("export", "write a score as MIDI, a numeric sheet or a LilyPond staff")
   , ("analyze", "measure the render: peaks, gain, each part's level, LUFS")
+  , ("samples", "fetch, locate or remove the recorded sample libraries")
   ]
 
 usage :: String
@@ -116,6 +120,7 @@ usage = unlines $
   , "                                              LilyPond staff (--pdf needs lilypond)"
   , "  analyze FILE [--bars A-B | --sections N] [--stems DIR]"
   , "                                              peaks, master gain, part levels, LUFS"
+  , "  samples fetch|path|clean                    the recorded sample libraries (about 5 GB)"
   , ""
   , "options:"
   , "  -h, --help       show help"
@@ -189,6 +194,25 @@ commandHelp name = fmap (unlines . (++ conventions)) $ case name of
     , "  --bars A-B       measure bars A to B (from 1, the meter's beats a bar)"
     , "  --sections N     measure every run of N bars in one pass"
     , "  --stems DIR      also write each part alone, before the master stage, as DIR/<part>.wav"
+    ]
+  "samples" -> Just
+    [ "usage: neomusic samples path"
+    , "       neomusic samples fetch [--only LIB[,LIB...]] [--archive-dir DIR] [--offline]"
+    , "       neomusic samples clean [--yes]"
+    , ""
+    , "Scores that use recorded instruments need sample libraries that are not installed with"
+    , "neomusic (about 5 GB in all). They live in one directory: the first entry of"
+    , "NEOMUSIC_SAMPLES if it is set, else $XDG_DATA_HOME/neomusic/samples, else"
+    , "~/.local/share/neomusic/samples (the same on macOS and Linux)."
+    , ""
+    , "path    print that directory"
+    , "fetch   download, checksum and unpack the libraries there (resumable; needs python3, and"
+    , "        ffmpeg plus bsdtar or 7z for some libraries). Downloads are kept in DIR/downloads."
+    , "          --only LIB       just these: " ++ intercalate ", " libraries
+    , "          --archive-dir D  keep the downloaded archives in D instead"
+    , "          --offline        use archives already downloaded; never touch the network"
+    , "clean   remove that directory and its downloads. It only removes a directory that"
+    , "        fetch made; it asks first unless --yes (-y) is given."
     ]
   _ -> Nothing
 
@@ -276,10 +300,35 @@ parseArgs args = case args of
     case (bars, sections) of
       (Just _, Just _) -> Left "analyze: give --bars or --sections, not both"
       _ -> Right (Run (Analyze file AnalyzeOpts { optBars = bars, optSections = sections, optStems = value "--stems" flags }))
+  ["samples"] -> Left "samples needs an action: neomusic samples fetch|path|clean (see neomusic samples --help)"
+  "samples" : action : rest -> case action of
+    "path" -> do
+      (_, extra) <- options "samples path" [] rest
+      none "samples path" extra
+      Right (Run (Samples SamplesPath))
+    "fetch" -> do
+      (flags, extra) <- options "samples fetch" [Opt ["--only"] True, Opt ["--archive-dir"] True, Opt ["--offline"] False] rest
+      none "samples fetch" extra
+      only <- traverse libs (value "--only" flags)
+      Right (Run (Samples (SamplesFetch defaultFetchOpts
+        { fetchOnly = maybe [] id only, fetchArchiveDir = value "--archive-dir" flags, fetchOffline = has "--offline" flags })))
+    "clean" -> do
+      (flags, extra) <- options "samples clean" [Opt ["--yes", "-y"] False] rest
+      none "samples clean" extra
+      Right (Run (Samples (SamplesClean (has "--yes" flags))))
+    _ -> Left ("samples: unknown action " ++ show action ++ "; use fetch, path or clean")
   name : _
     | "-" `isPrefixOf` name -> Left ("unknown option " ++ name ++ "\n\n" ++ usage)
     | otherwise -> Left ("unknown command " ++ show name ++ "; commands are " ++ intercalate ", " (map fst commands) ++ "\n\n" ++ usage)
   where
+    none cmd extra = if null extra then Right () else Left (cmd ++ " takes no file, got " ++ unwords extra)
+    libs v = let names = splitOn ',' v in
+      case [x | x <- names, x `notElem` libraries] of
+        [] | not (null names) -> Right names
+        bad -> Left ("--only must name libraries from " ++ intercalate ", " libraries ++ "; got " ++ unwords (if null bad then [show v] else bad))
+    splitOn c xs = case break (== c) xs of
+      (a, []) -> [a | not (null a)]
+      (a, _ : rest) -> [a | not (null a)] ++ splitOn c rest
     barsOf v = case break (== '-') v of
       (a, '-' : b) | Just x <- readMaybe a, Just y <- readMaybe b, x >= 1, y >= x -> Right (x, y)
       _ -> Left ("--bars must be A-B with A at least 1 and B not before A, got " ++ show v)

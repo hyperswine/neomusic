@@ -58,18 +58,25 @@ on the path; sheet music needs LilyPond.
 | `test/` | Hedgehog properties and LilyPond golden files |
 | `docs/` | the dated design record |
 
-Recorded instruments and rooms are kept outside this repository. One script
-fetches everything the example scores use and checks each download and file
-against pinned SHA-256 manifests (`examples/neomusic/samples.lock.json`
-and the individual libraries' source manifests)
-(Python 3 standard library; the acoustic and rock steps also need FFmpeg, and
-rock needs bsdtar or 7z):
+Recorded instruments and rooms are kept outside this repository and are not
+installed with neomusic (about 5 GB in all). `neomusic samples fetch` downloads
+everything the example scores use into one directory and checks each download
+and file against pinned SHA-256 manifests (`examples/neomusic/samples.lock.json`
+and the individual libraries' source manifests):
 
 ```sh
-python3 scripts/fetch-samples.py --samples ~/neomusic-samples --fetch   # ~5 GB download
-export NEOMUSIC_SAMPLES=~/neomusic-samples
-cabal run -v0 exe:neomusic -- check --assets examples/neomusic/orchestral-recorded.neomusic
+neomusic samples path      # $XDG_DATA_HOME/neomusic/samples, else ~/.local/share/neomusic/samples
+neomusic samples fetch     # ~5 GB; resumable; --only vsco,rooms,acoustic,rock,bass
+neomusic check --assets examples/neomusic/orchestral-recorded.neomusic
+neomusic samples clean     # removes that directory and its downloads (asks first; --yes to skip)
 ```
+
+neomusic searches that directory by default; set `NEOMUSIC_SAMPLES` (a
+`:`-separated list) to use other directories instead, in which case `fetch` and
+`clean` use its first entry. `fetch` runs `scripts/fetch-samples.py` (installed
+with neomusic), so it needs Python 3; the acoustic and rock steps also need
+FFmpeg, and rock needs bsdtar or 7z. From a checkout without installing,
+`python3 scripts/fetch-samples.py --samples DIR --fetch` still works.
 
 `check` alone validates the score and its sound settings without opening any
 recording, so it works on a clean install. `check score.neomusic --assets`
