@@ -40,8 +40,9 @@ for 1.x: 1.x adds and fixes, and only 2.0 may break them.
   `NEOMUSIC_SAMPLES` is unset. `NEOMUSIC_SAMPLES` still overrides it. `fetch`
   wraps `scripts/fetch-samples.py` (Python 3), `clean` removes only a directory
   `fetch` made. Migrate: nothing is required; to move an existing pack, either
-  keep `NEOMUSIC_SAMPLES` or move the directory to `neomusic samples path` and
-  run `neomusic samples fetch --offline` once to mark it.
+  keep `NEOMUSIC_SAMPLES` or move the directory to `neomusic samples path`.
+  `clean` removes a directory only once `fetch` has run there (it writes a
+  `.neomusic-samples` marker), so a pack you placed yourself is never deleted.
 - **Haskell API: one name per meaning.**
   - `NeoMusic.Signal.Wave` is renamed `SignalWave` (constructors `Sine` and
     `Square` unchanged). `NeoMusic.Audio.Wave` keeps its name. Migrate: replace
