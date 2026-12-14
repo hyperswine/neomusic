@@ -1,24 +1,48 @@
 -- | Command-line parsing for @neomusic@, kept pure so it can be tested.
+--
+-- One small table-driven parser serves every command, so every command has the
+-- same rules: options in any order around the input file, @--flag VALUE@ and
+-- @--flag=VALUE@ both accepted, each option at most once, unknown options
+-- rejected by name, and @-h@/@--help@ always meaning help. 0.x matched whole
+-- argument lists by position per command, which is why @staff ... --pdf@
+-- worked only after @-o@ and @--help@ fell through to the usage error.
 module NeoMusic.Cli
-  ( Invocation (..), AudioOpts (..), defaultAudioOpts, AnalyzeOpts (..), defaultAnalyzeOpts, parseArgs, usage
+  ( Invocation (..), Command (..)
+  , AudioOpts (..), defaultAudioOpts, AnalyzeOpts (..), defaultAnalyzeOpts
+  , SheetOpts (..), defaultSheetOpts, StaffOpts (..), defaultStaffOpts
+  , parseArgs, usage, commandHelp, versionText, commands
   , playerCandidates, pickPlayer
   ) where
 
+import Data.List (intercalate, isPrefixOf)
+import Data.Version (showVersion)
+import NeoMusic.Audio (audioExtensions)
+import qualified Paths_neomusic as Paths
+import System.FilePath (takeExtension)
 import Text.Read (readMaybe)
 
--- | What the command line asked for.
+-- | What the command line asked for. 'Left' from 'parseArgs' is a usage error
+-- (exit status 2); help and version are successful invocations (exit 0).
 data Invocation
-  = Audio Bool FilePath (Maybe FilePath) AudioOpts
-    -- ^ play?, input, output, options: @render@ (always writes @-o@) or @play@ (writes @-o@ if given,
-    -- otherwise renders to a temporary file and plays it)
-  | Export String FilePath FilePath [String]
-    -- ^ midi, sheet, hybrid or staff to a file, with flags
-  | SheetStdout FilePath [String]
+  = Run Command
+  | Help (Maybe String)     -- ^ general help, or help for one command
+  | Version
+  deriving (Eq, Show)
+
+data Command
+  = Check FilePath Bool
+    -- ^ validate the score and its sound settings, opening no recording; with
+    -- @--assets@ ('True'), then every recording the document declares
+  | Play FilePath AudioOpts
+    -- ^ render to a temporary WAV and play it; never writes a file
+  | Render FilePath FilePath AudioOpts
+    -- ^ input, output (its extension picks the format)
+  | ExportMidi FilePath FilePath
+  | ExportSheet FilePath (Maybe FilePath) SheetOpts
+    -- ^ the numeric sheet to @.txt@ or @.html@, or to standard output
+  | ExportStaff FilePath FilePath StaffOpts
+    -- ^ LilyPond source, optionally typeset to PDF
   | Analyze FilePath AnalyzeOpts
-  | Check FilePath
-    -- ^ validate the score and its sound settings, opening no recording
-  | CheckAssets FilePath
-    -- ^ @check --assets@: the same, then every recording the document declares
   deriving (Eq, Show)
 
 -- | Options for @render@ and @play@.
@@ -43,85 +67,284 @@ data AnalyzeOpts = AnalyzeOpts
 defaultAnalyzeOpts :: AnalyzeOpts
 defaultAnalyzeOpts = AnalyzeOpts { optBars = Nothing, optSections = Nothing, optStems = Nothing }
 
+-- | Options for @export sheet@.
+data SheetOpts = SheetOpts
+  { optMarks :: Bool   -- ^ @--marks@: show dynamics and articulation marks
+  , optFlat :: Bool }  -- ^ @--flat@: HTML with flat bars (0.x's @hybrid@ command)
+  deriving (Eq, Show)
+
+defaultSheetOpts :: SheetOpts
+defaultSheetOpts = SheetOpts { optMarks = False, optFlat = False }
+
+-- | Options for @export staff@.
+data StaffOpts = StaffOpts
+  { optPdf :: Bool       -- ^ @--pdf@: also run lilypond
+  , optNumbers :: Bool } -- ^ step numbers over the notes (default on; @--no-numbers@)
+  deriving (Eq, Show)
+
+defaultStaffOpts :: StaffOpts
+defaultStaffOpts = StaffOpts { optPdf = False, optNumbers = True }
+
+versionText :: String
+versionText = "neomusic " ++ showVersion Paths.version
+
+-- | Every command name, with a one-line summary, in help order.
+commands :: [(String, String)]
+commands =
+  [ ("check", "validate a score without rendering it")
+  , ("play", "render a score and play it now")
+  , ("render", "write a score as audio")
+  , ("export", "write a score as MIDI, a numeric sheet or a LilyPond staff")
+  , ("analyze", "measure the render: peaks, gain, each part's level, LUFS")
+  ]
+
 usage :: String
-usage = unlines
-  [ "usage: neomusic render song.neomusic -o out.{wav|mp3|flac|ogg|opus|m4a} [audio options]"
-  , "       neomusic play song.neomusic [-o out.wav] [audio options]   (no -o: render and play now)"
-  , "       neomusic {midi|sheet|hybrid|staff} song.neomusic -o output [sheet/hybrid: --marks] [staff: --pdf --no-numbers]"
-  , "       neomusic sheet song.neomusic [--marks]      (numeric sheet to stdout)"
-  , "       neomusic check song.neomusic [--assets]"
-  , "             (the score and its sound settings, opening no recordings; --assets then checks the recordings it declares)"
-  , "       neomusic analyze song.neomusic [--bars A-B | --sections N] [--stems DIR]"
-  , "             (peaks, master gain, active notes; each part's level in the mix, by window; LUFS)"
+usage = unlines $
+  [ versionText ++ ": algebraic music notation, .neomusic scores to audio, MIDI and sheets"
   , ""
-  , "audio options:"
+  , "usage: neomusic COMMAND [ARGUMENTS] [OPTIONS]"
+  , "       neomusic COMMAND --help        help for one command"
+  , ""
+  , "commands:"
+  , "  check FILE [--assets]                       validate a score (--assets: and its recordings)"
+  , "  play FILE [AUDIO OPTIONS]                   render to a temporary file and play it"
+  , "  render FILE -o OUT [AUDIO OPTIONS]          write audio: " ++ unwords audioExtensions
+  , "  export midi FILE -o OUT.mid                 write a standard MIDI file"
+  , "  export sheet FILE [-o OUT] [--marks] [--flat]"
+  , "                                              numeric sheet: .txt, .html, or standard output"
+  , "  export staff FILE -o OUT.ly [--pdf] [--no-numbers]"
+  , "                                              LilyPond staff (--pdf needs lilypond)"
+  , "  analyze FILE [--bars A-B | --sections N] [--stems DIR]"
+  , "                                              peaks, master gain, part levels, LUFS"
+  , ""
+  , "options:"
+  , "  -h, --help       show help"
+  , "  -V, --version    print the version"
+  ] ++ conventions
+
+-- | The rules every command shares, at the foot of each help page.
+conventions :: [String]
+conventions =
+  [ ""
+  , "Options may come before or after FILE, take a value as --flag VALUE or --flag=VALUE,"
+  , "and may be given once. -o and --output are the same option."
+  , "Recordings are found next to the score and under each directory in NEOMUSIC_SAMPLES."
+  , "exit status: 0 success; 1 the command failed (score, file or tool error); 2 usage error."
+  , "Reference: https://hyperswine.github.io/neomusic/ (docs/REFERENCE.md)"
+  ]
+
+audioHelp :: [String]
+audioHelp =
+  [ "audio options:"
   , "  --rate HZ          sample rate, 8000..192000 (default: the score's, usually 44100)"
   , "  --bits 16|24       export depth (default: the score's, usually 16)"
-  , "  --mp3-quality 0-9  LAME VBR quality, 0 best (default 2)"
+  , "  --mp3-quality 0-9  LAME VBR quality for .mp3, 0 best (default 2)"
   , "  --no-dither        truncate to 16 bits instead of TPDF dither (24-bit is never dithered)"
-  , "  --loop             a seamless loop: exactly the score's length, with what rings past its end added to its start"
-  , "  mp3/flac/ogg/opus/m4a are encoded by ffmpeg, which must be on PATH"
-  , ""
-  , "analyze options:"
-  , "  --bars A-B         measure bars A to B (from 1, the meter's beats a bar) instead of the whole piece"
-  , "  --sections N       measure every run of N bars in one pass: the mix in each, and a table of every part across them"
-  , "  --stems DIR        also write each part alone, before the master stage, as DIR/<part>.wav (24-bit)"
-  , ""
-  , "play uses afplay on macOS, or ffplay/aplay elsewhere, whichever is on PATH."
+  , "  --loop             a seamless loop: exactly the score's length, with what rings past its end"
+  , "                     added to its start"
   ]
+
+-- | Help for one command, or 'Nothing' for a name that isn't one.
+commandHelp :: String -> Maybe String
+commandHelp name = fmap (unlines . (++ conventions)) $ case name of
+  "check" -> Just
+    [ "usage: neomusic check FILE [--assets]"
+    , ""
+    , "Parses the score, applies the prelude and checks every sound setting, then prints"
+    , "'N notes, S seconds'. It opens no recording, so it works without any sample pack."
+    , "  --assets   then read every SFZ map, WAV header and room impulse the score declares,"
+    , "             failing on the first missing or invalid file"
+    ]
+  "play" -> Just $
+    [ "usage: neomusic play FILE [AUDIO OPTIONS]"
+    , ""
+    , "Renders to a temporary WAV and plays it with afplay (macOS) or ffplay/aplay"
+    , "(whichever is on PATH). It never writes a file; use render for that."
+    , "" ] ++ audioHelp
+  "render" -> Just $
+    [ "usage: neomusic render FILE -o OUT [AUDIO OPTIONS]"
+    , ""
+    , "Writes the score as audio. OUT's extension picks the format: " ++ unwords audioExtensions ++ "."
+    , "WAV is written directly; the others are encoded by ffmpeg, which must be on PATH."
+    , "  -o, --output OUT   the file to write (required)"
+    , "" ] ++ audioHelp
+  "export" -> Just
+    [ "usage: neomusic export midi FILE -o OUT.mid"
+    , "       neomusic export sheet FILE [-o OUT.txt|OUT.html] [--marks] [--flat]"
+    , "       neomusic export staff FILE -o OUT.ly [--pdf] [--no-numbers]"
+    , ""
+    , "midi    a standard MIDI file with the score's tempo map"
+    , "sheet   the numeric sheet; without -o it is printed as text"
+    , "          --marks   show dynamics and articulation marks"
+    , "          --flat    HTML with flat bars (needs -o OUT.html)"
+    , "staff   LilyPond source for a piano-style staff"
+    , "          --pdf          also typeset OUT.pdf with lilypond (must be on PATH)"
+    , "          --no-numbers   leave the step numbers off the notes"
+    ]
+  "analyze" -> Just
+    [ "usage: neomusic analyze FILE [--bars A-B | --sections N] [--stems DIR]"
+    , ""
+    , "Renders the score and reports peaks, the master gain, the notes sounding at the peak,"
+    , "each part's level in the mix and, with ffmpeg on PATH, EBU R128 loudness."
+    , "  --bars A-B       measure bars A to B (from 1, the meter's beats a bar)"
+    , "  --sections N     measure every run of N bars in one pass"
+    , "  --stems DIR      also write each part alone, before the master stage, as DIR/<part>.wav"
+    ]
+  _ -> Nothing
+
+-- | An option a command accepts: its names (the first is canonical) and
+-- whether it takes a value.
+data Opt = Opt [String] Bool
+
+output :: Opt
+output = Opt ["--output", "-o"] True
+
+audioOpts :: [Opt]
+audioOpts = [Opt ["--rate"] True, Opt ["--bits"] True, Opt ["--mp3-quality"] True, Opt ["--no-dither"] False, Opt ["--loop"] False]
+
+-- | Commands removed in 1.0, with what replaced them, so old scripts fail with
+-- directions instead of a bare usage error.
+removed :: String -> Maybe String
+removed name = case name of
+  "midi" -> Just "export midi FILE -o OUT.mid"
+  "sheet" -> Just "export sheet FILE [-o OUT.txt|OUT.html] [--marks]"
+  "hybrid" -> Just "export sheet FILE -o OUT.html --flat"
+  "staff" -> Just "export staff FILE -o OUT.ly [--pdf] [--no-numbers]"
+  _ -> Nothing
+
+isHelp :: String -> Bool
+isHelp a = a `elem` ["-h", "--help"]
 
 parseArgs :: [String] -> Either String Invocation
 parseArgs args = case args of
-  "render" : input : rest -> parseAudio False input rest >>= \a -> case a of
-    Audio _ _ Nothing _ -> Left "render needs an output file: neomusic render song.neomusic -o out.wav"
-    _ -> Right a
-  "play" : input : rest -> parseAudio True input rest
-  [command, input, "-o", output] | command `elem` ["midi", "sheet", "hybrid", "staff"] ->
-    Right (Export command input output [])
-  "sheet" : input : "-o" : output : flags | flags == ["--marks"] -> Right (Export "sheet" input output flags)
-  "hybrid" : input : "-o" : output : flags | flags == ["--marks"] -> Right (Export "hybrid" input output flags)
-  "staff" : input : "-o" : output : flags | all (`elem` ["--pdf", "--no-numbers"]) flags ->
-    Right (Export "staff" input output flags)
-  "sheet" : input : flags | all (== "--marks") flags -> Right (SheetStdout input flags)
-  "analyze" : input : rest -> parseAnalyze input rest
-  ["check", input] -> Right (Check input)
-  -- A separate constructor, so code matching on 'Check' keeps its meaning.
-  ["check", input, "--assets"] -> Right (CheckAssets input)
-  _ -> Left usage
-
-parseAudio :: Bool -> FilePath -> [String] -> Either String Invocation
-parseAudio play input = go Nothing defaultAudioOpts
+  [] -> Left usage
+  [flag] | isHelp flag -> Right (Help Nothing)
+  [flag] | flag `elem` ["-V", "--version"] -> Right Version
+  ["help"] -> Right (Help Nothing)
+  ["help", name] | Just _ <- commandHelp name -> Right (Help (Just name))
+  name : rest
+    | any isHelp (takeWhile (/= "--") rest), Just _ <- commandHelp name -> Right (Help (Just name))
+    | Just replacement <- removed name ->
+        Left ("'neomusic " ++ name ++ "' was replaced in 1.0 by: neomusic " ++ replacement)
+  "check" : rest -> do
+    (flags, files) <- options "check" [Opt ["--assets"] False] rest
+    file <- one "check" files
+    Right (Run (Check file (has "--assets" flags)))
+  "play" : rest
+    | any (\a -> a `elem` ["-o", "--output"] || "--output=" `isPrefixOf` a) rest ->
+        Left "play never writes a file in 1.0; use: neomusic render FILE -o OUT"
+    | otherwise -> do
+        (flags, files) <- options "play" audioOpts rest
+        file <- one "play" files
+        Run . Play file <$> audio flags
+  "render" : rest -> do
+    (flags, files) <- options "render" (output : audioOpts) rest
+    file <- one "render" files
+    out <- value "--output" flags `orElse` "render needs an output file: neomusic render FILE -o OUT.wav"
+    if takeExtension out `elem` audioExtensions then Right ()
+      else Left ("render: unsupported output " ++ show out ++ "; use one of " ++ unwords audioExtensions)
+    Run . Render file out <$> audio flags
+  ["export"] -> Left "export needs a format: neomusic export midi|sheet|staff FILE ... (see neomusic export --help)"
+  "export" : kind : rest -> case kind of
+    "midi" -> do
+      (flags, files) <- options "export midi" [output] rest
+      file <- one "export midi" files
+      out <- value "--output" flags `orElse` "export midi needs an output file: neomusic export midi FILE -o OUT.mid"
+      Right (Run (ExportMidi file out))
+    "sheet" -> do
+      (flags, files) <- options "export sheet" [output, Opt ["--marks"] False, Opt ["--flat"] False] rest
+      file <- one "export sheet" files
+      let opts = SheetOpts { optMarks = has "--marks" flags, optFlat = has "--flat" flags }
+          out = value "--output" flags
+      case out of
+        Nothing | optFlat opts -> Left "export sheet --flat writes HTML: add -o OUT.html"
+        Just o | optFlat opts, takeExtension o /= ".html" -> Left "export sheet --flat writes HTML: the output must end in .html"
+               | takeExtension o `notElem` [".txt", ".html"] -> Left "export sheet: the output must end in .txt or .html (use export staff for LilyPond/PDF)"
+        _ -> Right (Run (ExportSheet file out opts))
+    "staff" -> do
+      (flags, files) <- options "export staff" [output, Opt ["--pdf"] False, Opt ["--no-numbers"] False] rest
+      file <- one "export staff" files
+      out <- value "--output" flags `orElse` "export staff needs an output file: neomusic export staff FILE -o OUT.ly"
+      if takeExtension out == ".ly" then Right () else Left "export staff: the output must end in .ly (--pdf writes the PDF beside it)"
+      Right (Run (ExportStaff file out StaffOpts { optPdf = has "--pdf" flags, optNumbers = not (has "--no-numbers" flags) }))
+    _ -> Left ("export: unknown format " ++ show kind ++ "; use midi, sheet or staff (see neomusic export --help)")
+  "analyze" : rest -> do
+    (flags, files) <- options "analyze" [Opt ["--bars"] True, Opt ["--sections"] True, Opt ["--stems"] True] rest
+    file <- one "analyze" files
+    bars <- traverse barsOf (value "--bars" flags)
+    sections <- traverse sectionsOf (value "--sections" flags)
+    case (bars, sections) of
+      (Just _, Just _) -> Left "analyze: give --bars or --sections, not both"
+      _ -> Right (Run (Analyze file AnalyzeOpts { optBars = bars, optSections = sections, optStems = value "--stems" flags }))
+  name : _
+    | "-" `isPrefixOf` name -> Left ("unknown option " ++ name ++ "\n\n" ++ usage)
+    | otherwise -> Left ("unknown command " ++ show name ++ "; commands are " ++ intercalate ", " (map fst commands) ++ "\n\n" ++ usage)
   where
-    go out opts args = case args of
-      [] -> Right (Audio play input out opts)
-      "-o" : file : rest | out == Nothing -> go (Just file) opts rest
-      "--no-dither" : rest -> go out opts {optDither = False} rest
-      "--loop" : rest | not (optLoop opts) -> go out opts {optLoop = True} rest
-      "--rate" : v : rest | optRate opts == Nothing ->
-        number "--rate" v (\r -> r >= 8000 && r <= 192000) "8000..192000" >>= \r -> go out opts {optRate = Just r} rest
-      "--bits" : v : rest | optBits opts == Nothing ->
-        number "--bits" v (`elem` [16, 24]) "16 or 24" >>= \b -> go out opts {optBits = Just b} rest
-      "--mp3-quality" : v : rest | optMp3Quality opts == Nothing ->
-        number "--mp3-quality" v (\q -> q >= 0 && q <= 9) "0..9" >>= \q -> go out opts {optMp3Quality = Just q} rest
-      flag : _ -> Left ("unknown or repeated audio option: "++flag++"\n\n"++usage)
-
-parseAnalyze :: FilePath -> [String] -> Either String Invocation
-parseAnalyze input = go defaultAnalyzeOpts
-  where
-    go opts args = case args of
-      [] -> Right (Analyze input opts)
-      "--bars" : v : rest | optBars opts == Nothing, optSections opts == Nothing -> bars v >>= \b -> go opts {optBars = Just b} rest
-      "--sections" : v : rest | optSections opts == Nothing, optBars opts == Nothing -> case readMaybe v of
-        Just n | n >= 1 -> go opts {optSections = Just n} rest
-        _ -> Left ("--sections must be a number of bars, at least 1, got " ++ show v)
-      "--stems" : dir : rest | optStems opts == Nothing -> go opts {optStems = Just dir} rest
-      flag : _ -> Left ("unknown or repeated analyze option: "++flag++"\n\n"++usage)
-    bars v = case break (== '-') v of
-      (a, '-' : b) | [x, y] <- fmap readMaybe [a, b], Just x' <- x, Just y' <- y, x' >= 1, y' >= x' -> Right (x', y')
+    barsOf v = case break (== '-') v of
+      (a, '-' : b) | Just x <- readMaybe a, Just y <- readMaybe b, x >= 1, y >= x -> Right (x, y)
       _ -> Left ("--bars must be A-B with A at least 1 and B not before A, got " ++ show v)
+    sectionsOf v = case readMaybe v of
+      Just n | n >= (1 :: Int) -> Right n
+      _ -> Left ("--sections must be a number of bars, at least 1, got " ++ show v)
 
-number :: String -> String -> (Int -> Bool) -> String -> Either String Int
-number flag v ok range = case readMaybe v of
+orElse :: Maybe a -> String -> Either String a
+orElse m msg = maybe (Left msg) Right m
+
+-- | Split a command's arguments into options and operands. Each option is
+-- returned under its canonical name with its value (switches have none).
+-- @--@ ends the options, for a file whose name starts with a dash.
+options :: String -> [Opt] -> [String] -> Either String ([(String, Maybe String)], [String])
+options cmd known = go [] []
+  where
+    go flags files args = case args of
+      [] -> Right (reverse flags, reverse files)
+      "--" : rest -> Right (reverse flags, reverse files ++ rest)
+      arg : rest
+        | "-" `isPrefixOf` arg && arg /= "-" ->
+            let (name, inline) = case break (== '=') arg of
+                  (n, '=' : v) | "--" `isPrefixOf` n -> (n, Just v)
+                  _ -> (arg, Nothing)
+            in case [o | o@(Opt names _) <- known, name `elem` names] of
+                 [Opt names takesValue] -> do
+                   let canonical = case names of (c : _) -> c; [] -> name
+                   if canonical `elem` map fst flags then Left (cmd ++ ": " ++ name ++ " given more than once") else Right ()
+                   case (takesValue, inline, rest) of
+                     (True, Just v, _) -> go ((canonical, Just v) : flags) files rest
+                     (True, Nothing, v : rest') -> go ((canonical, Just v) : flags) files rest'
+                     (True, Nothing, []) -> Left (cmd ++ ": " ++ name ++ " needs a value")
+                     (False, Just _, _) -> Left (cmd ++ ": " ++ name ++ " takes no value")
+                     (False, Nothing, _) -> go ((canonical, Nothing) : flags) files rest
+                 _ -> Left (cmd ++ ": unknown option " ++ name ++ allowed)
+        | otherwise -> go flags (arg : files) rest
+    top = takeWhile (/= ' ') cmd
+    allowed = case [n | Opt (n : _) _ <- known] of
+      [] -> " (it takes none; see neomusic " ++ top ++ " --help)"
+      names -> " (allowed: " ++ unwords names ++ "; see neomusic " ++ top ++ " --help)"
+
+one :: String -> [String] -> Either String FilePath
+one cmd files = case files of
+  [file] -> Right file
+  [] -> Left (cmd ++ " needs a score: neomusic " ++ cmd ++ " FILE.neomusic")
+  _ -> Left (cmd ++ " takes one score, got " ++ unwords files)
+
+has :: String -> [(String, Maybe String)] -> Bool
+has name = any ((== name) . fst)
+
+value :: String -> [(String, Maybe String)] -> Maybe String
+value name flags = case [v | (n, Just v) <- flags, n == name] of
+  (v : _) -> Just v
+  [] -> Nothing
+
+audio :: [(String, Maybe String)] -> Either String AudioOpts
+audio flags = do
+  rate <- traverse (number "--rate" (\r -> r >= 8000 && r <= 192000) "8000..192000") (value "--rate" flags)
+  bits <- traverse (number "--bits" (`elem` [16, 24]) "16 or 24") (value "--bits" flags)
+  quality <- traverse (number "--mp3-quality" (\q -> q >= 0 && q <= 9) "0..9") (value "--mp3-quality" flags)
+  Right AudioOpts { optDither = not (has "--no-dither" flags), optRate = rate, optBits = bits
+                  , optMp3Quality = quality, optLoop = has "--loop" flags }
+
+number :: String -> (Int -> Bool) -> String -> String -> Either String Int
+number flag ok range v = case readMaybe v of
   Just x | ok x -> Right x
   _ -> Left (flag ++ " must be " ++ range ++ ", got " ++ show v)
 

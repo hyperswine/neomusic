@@ -13,7 +13,7 @@ space for the archives and decoded recordings. From the repository root:
 python3 examples/neomusic/acoustic/prepare.py \
   --samples "$HOME/Documents/GitHub/neomusic-samples" --fetch
 export NEOMUSIC_SAMPLES="$HOME/Documents/GitHub/neomusic-samples"
-cabal run neomusic -- play examples/neomusic/acoustic-trio.neomusic -o trio.wav
+cabal run -v0 exe:neomusic -- render examples/neomusic/acoustic-trio.neomusic -o trio.wav
 ```
 
 The script checks every archive against `sources.json` before reading it. It
