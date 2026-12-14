@@ -10,7 +10,7 @@ reference pitch) and exact rational durations, combined by ordinary functions.
 Bar lines, letter names and staffs are views, not semantics.
 
 Verified 2026-12-01 at commit `2dca620` (package 0.3.0.0), macOS arm64, GHC 9.8.2,
-FFmpeg and LilyPond on PATH. Full reference: [LANGUAGE](docs/2026-09-22-NEOMUSIC-LANGUAGE.md).
+FFmpeg and LilyPond on PATH. Full reference: [REFERENCE](docs/REFERENCE.md) (1.0); language guide: [LANGUAGE](docs/2026-09-22-NEOMUSIC-LANGUAGE.md).
 Where dated docs disagree, the later one wins ([index](docs/README.md)); "curves" were
 replaced by signals, and tempo shapes by `speed`/`cycle`.
 
