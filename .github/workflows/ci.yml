@@ -70,10 +70,10 @@ jobs:
           for f in articulation cents composition curves forest numeric-preview \
                    orchestral presets scale signals tempo ties twinkle voices; do
             echo "== $f"
-            cabal run -v0 neo-music -- check "examples/neomusic/$f.neomusic"
+            cabal run -v0 neomusic -- check "examples/neomusic/$f.neomusic"
           done
 
       - name: Render smoke test (ffmpeg path)
         run: |
-          cabal run -v0 neo-music -- play examples/neomusic/twinkle.neomusic -o twinkle.flac
+          cabal run -v0 neomusic -- play examples/neomusic/twinkle.neomusic -o twinkle.flac
           ffprobe -v error -show_entries stream=sample_rate,channels -of default=nw=1 twinkle.flac

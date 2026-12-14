@@ -221,8 +221,8 @@ function testLspStdioRoundTrip() {
       await new Promise((r) => setTimeout(r, 1200));
       const badDiags = publishedDiags.get(badUri) || [];
       assert.ok(
-        badDiags.some((d) => d.source === 'neo-music check' && d.message.includes('tempo')),
-        `Expected neo-music check tempo conflict diagnostic, got: ${JSON.stringify(badDiags)}`
+        badDiags.some((d) => d.source === 'neomusic check' && d.message.includes('tempo')),
+        `Expected neomusic check tempo conflict diagnostic, got: ${JSON.stringify(badDiags)}`
       );
 
       await request('shutdown', null);

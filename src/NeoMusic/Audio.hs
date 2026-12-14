@@ -1949,7 +1949,7 @@ exportAsWith mp3Quality path writeTo = case takeExtension path of
   extension | Just codec <- encoderArgs mp3Quality extension -> do
     executable <- findExecutable "ffmpeg"
     ffmpeg <- maybe (ioError (userError (extension ++ " export requires ffmpeg on PATH"))) pure executable
-    withSystemTempFile "neo-music.wav" $ \tmp handle -> do
+    withSystemTempFile "neomusic.wav" $ \tmp handle -> do
       hClose handle
       writeTo tmp
       callProcess ffmpeg (["-v", "error", "-y", "-i", tmp] ++ codec ++ [path])

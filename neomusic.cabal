@@ -1,14 +1,14 @@
 cabal-version: 3.0
 name:           neomusic
-version:        0.3.0.0
+version:        1.0.0.0
 synopsis:       Algebraic music notation: .neomusic scores to audio, MIDI and piano sheets
 description:    Please see the README on GitHub at <https://github.com/hyperswine/neomusic#readme>
 homepage:       https://github.com/hyperswine/neomusic#readme
 bug-reports:    https://github.com/hyperswine/neomusic/issues
 author:         Jasen Qin
 maintainer:     jasen.qin33@gmail.com
-copyright:      2025 Jasen Qin
-license:        GPL-3.0-only
+copyright:      2026 Jasen Qin (hyperswine)
+license:        MIT
 license-file:   LICENSE
 build-type:     Simple
 extra-source-files:
@@ -81,10 +81,10 @@ library
       , NeoMusic.Sheet
       , NeoMusic.Signal
 
-executable neo-music
+executable neomusic
   import: warnings, deps
   main-is: Main.hs
-  hs-source-dirs: app/neo-music
+  hs-source-dirs: app/neomusic
   build-depends: neomusic
   -- Four cores: `analyze` measures the parts in parallel, one stem on each.
   ghc-options: -O2 -threaded -rtsopts "-with-rtsopts=-N4"

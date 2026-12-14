@@ -13,15 +13,19 @@ The design notes, oldest first, are indexed in [docs/README.md](docs/README.md).
 
 ## Install with Homebrew
 
+From 1.0.0.0, NeoMusic ships prebuilt binaries for macOS (Apple Silicon),
+Linux x86-64 and Linux ARM64 through the shared tap:
+
 ```sh
-brew tap hyperswine/neomusic && brew trust hyperswine/neomusic
-brew install neo-music
+brew install hyperswine/tap/neomusic
 ```
 
-The [tap](https://github.com/hyperswine/homebrew-neomusic) builds the latest
-release from source with `ghc@9.8` and `cabal-install`; no bottles are
-published, so it takes a few minutes. It depends on `ffmpeg`. Use `--HEAD` for
-`main`. The recorded-sample libraries are separate; see below.
+The binary is `neomusic` (it was `neo-music` before 1.0; see
+[CHANGELOG.md](CHANGELOG.md)). The old source-build tap
+`hyperswine/neomusic` built with `ghc@9.8`, which Homebrew disabled on
+2026-12-08, so it no longer installs. Until the 1.0.0.0 release is published,
+build from source as below. The recorded-sample libraries are separate; see
+below.
 
 ## Build and run
 
@@ -34,10 +38,10 @@ pinning an exact compiler. With several GHCs installed, pick one with
 ```bash
 cabal build all
 cabal test
-cabal run neo-music -- check examples/neomusic/twinkle.neomusic
-cabal run neo-music -- play examples/neomusic/twinkle.neomusic    # listen now
-cabal run neo-music -- analyze examples/neomusic/twinkle.neomusic # peaks, gain, active notes, LUFS
-cabal run neo-music -- render examples/neomusic/twinkle.neomusic -o twinkle.flac
+cabal run neomusic -- check examples/neomusic/twinkle.neomusic
+cabal run neomusic -- play examples/neomusic/twinkle.neomusic    # listen now
+cabal run neomusic -- analyze examples/neomusic/twinkle.neomusic # peaks, gain, active notes, LUFS
+cabal run neomusic -- render examples/neomusic/twinkle.neomusic -o twinkle.flac
 ```
 
 `cabal repl neomusic` loads the library in GHCi. Audio export needs FFmpeg
@@ -48,7 +52,7 @@ on the path; sheet music needs LilyPond.
 | path | what it is |
 |---|---|
 | `src/NeoMusic/` | the library: `Score`, `Signal`, `Language`, `Audio`, `Recording`, `Midi`, `Numeric`, `Sheet`, and the prelude |
-| `app/neo-music` | the command-line renderer for `.neomusic` files |
+| `app/neomusic` | the command-line renderer for `.neomusic` files |
 | `pieces/` | personal pieces written against the library directly (`screw-bgm`, `screw-anime`, `terra-bgm`), a separate package not built by default: `cabal build all --project-file=cabal.project.pieces` |
 | `examples/neomusic/` | example scores, SFZ instrument maps for VSCO 2 CE, Salamander and Meta guitars, Big Rusty Drums and a direct electric guitar, and room impulse tooling |
 | `test/` | Hedgehog properties and LilyPond golden files |
@@ -64,7 +68,7 @@ rock needs bsdtar or 7z):
 ```sh
 python3 scripts/fetch-samples.py --samples ~/neomusic-samples --fetch   # ~5 GB download
 export NEOMUSIC_SAMPLES=~/neomusic-samples
-cabal run neo-music -- check --assets examples/neomusic/orchestral-recorded.neomusic
+cabal run neomusic -- check --assets examples/neomusic/orchestral-recorded.neomusic
 ```
 
 `check` alone validates the score and its sound settings without opening any
@@ -140,3 +144,10 @@ final refrain in E major. [Score](examples/neomusic/canopy-lights-v3.neomusic).
 
 NeoMusic was split out of [HaskPlayground](https://github.com/hyperswine/HaskPlayground)
 on 2026-10-21 with its history.
+
+## License
+
+MIT, Copyright (c) 2026 Jasen Qin (hyperswine); see [LICENSE](LICENSE).
+Releases up to 0.3.0.0 were published under GPL-3.0-only. The personal pieces
+in `pieces/` keep their own licence file, and the recorded sample libraries
+keep their upstream licences (listed above and in `examples/neomusic/samples.lock.json`).

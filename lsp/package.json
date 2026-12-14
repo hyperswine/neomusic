@@ -57,17 +57,17 @@
         "neomusic.executablePath": {
           "type": "string",
           "default": "",
-          "description": "Optional path to the neo-music CLI binary for compiler-backed error diagnostics. When empty, searches PATH and workspace dist-newstyle."
+          "description": "Optional path to the neomusic CLI binary for compiler-backed error diagnostics. When empty, searches PATH and workspace dist-newstyle."
         },
         "neomusic.samplesDir": {
           "type": "string",
           "default": "",
-          "description": "Optional NEOMUSIC_SAMPLES directory path passed to neo-music check and used to resolve quoted .sfz/.wav paths."
+          "description": "Optional NEOMUSIC_SAMPLES directory path passed to neomusic check and used to resolve quoted .sfz/.wav paths."
         },
         "neomusic.enableCliDiagnostics": {
           "type": "boolean",
           "default": true,
-          "description": "Run `neo-music check` in the background to supplement static diagnostics with exact compiler errors."
+          "description": "Run `neomusic check` in the background to supplement static diagnostics with exact compiler errors."
         }
       }
     }

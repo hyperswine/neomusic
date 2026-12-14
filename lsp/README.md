@@ -8,7 +8,7 @@ Zero-dependency LSP 3.17 language server (`server/server.js`) and VS Code extens
 - **Go to Definition** (`F12` / Cmd+Click) — jumps to `sound` definitions, `instrument` declarations (from part tracks and `choke` targets), user bindings, local parameters, and quoted `.sfz`/`.wav` asset files on disk.
 - **Hover Documentation** — shows signatures, definitions, and leading doc comments for user symbols, full docs for all language keywords, built-in synth presets, and prelude functions, plus resolution status for quoted `.sfz`/`.wav` paths.
 - **Symbol Outline** (`Cmd+Shift+O` / Outline view) — structured outline of Headers, Sounds, Instruments, Bindings, and Parts.
-- **Error Squiggles** — instant static diagnostics (duplicates, unknown sounds/instruments/bindings/choke targets, reserved names, unbalanced delimiters, missing sample files) supplemented by background `neo-music check` diagnostics.
+- **Error Squiggles** — instant static diagnostics (duplicates, unknown sounds/instruments/bindings/choke targets, reserved names, unbalanced delimiters, missing sample files) supplemented by background `neomusic check` diagnostics.
 
 ## Usage in VS Code
 

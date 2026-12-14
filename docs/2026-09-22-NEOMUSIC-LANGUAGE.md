@@ -8,6 +8,10 @@ the written-beat clock, the conductor track, pitch identity; see
 `2026-10-21-NEOMUSIC-BUG-REVIEW.md`. This is the current reference; the dated
 design notes record how each part was reached.
 
+2026-12-14: from 1.0.0.0 the command is `neomusic`, not `neo-music`; the
+commands below are kept as they were written. The 1.0 command-line and API
+reference is [REFERENCE.md](REFERENCE.md).
+
 ## Run it
 
 From the repository root:

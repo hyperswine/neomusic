@@ -1,5 +1,5 @@
 {-# LANGUAGE OverloadedStrings #-}
--- | Command-line parsing and player selection for neo-music.
+-- | Command-line parsing and player selection for neomusic.
 module CliTests (cliGroup) where
 
 import Data.Either (isLeft)
@@ -8,7 +8,7 @@ import NeoMusic.Cli
 import NeoMusic.Audio (encoderArgs)
 
 cliGroup :: Group
-cliGroup = Group "neo-music command line"
+cliGroup = Group "neomusic command line"
   [ ("render writes the named file", unit $
       parseArgs ["render", "a.neomusic", "-o", "a.wav"] === Right (Audio False "a.neomusic" (Just "a.wav") defaultAudioOpts))
   , ("render without -o is an error", unit $
