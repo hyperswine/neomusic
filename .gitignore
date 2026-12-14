@@ -6,3 +6,5 @@ output/
 *.o
 *.hi
 __pycache__/
+dist-bin/
+dist-release/

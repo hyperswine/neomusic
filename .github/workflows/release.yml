@@ -1,0 +1,172 @@
+name: release
+
+# Modelled on hyperswine/coscad's release workflow: build and test on each
+# platform, package with scripts/package-release.sh, smoke-test the archive on
+# a fresh runner, and publish only when a v tag is pushed.
+on:
+  push:
+    tags: ["v*"]
+  # Candidate builds validate archives; pushing a version tag publishes them.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag or candidate branch to build (push a v tag to publish)
+        required: true
+  # A PR that changes the release path builds and smoke-tests the archives
+  # (never publishes), so the workflow is proven before the first tag:
+  # workflow_dispatch only works once this file is on main.
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/package-release.sh
+      - scripts/smoke-release.sh
+      - neomusic.cabal
+
+permissions:
+  contents: read
+
+env:
+  MACOSX_DEPLOYMENT_TARGET: "15.0"
+  # Debian containers default to the POSIX locale; the test runner prints
+  # Unicode and would die with "cannot encode character" without this.
+  LANG: C.UTF-8
+  # The tag being released. On a pull_request this is "N/merge" and only the
+  # version check below reads it (it skips names that don't start with v).
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Built in Debian trixie (glibc 2.41), as coscad is, so both
+          # formulas in hyperswine/homebrew-tap carry the same Linux floor.
+          - os: ubuntu-24.04
+            artifact: neomusic-linux-x86_64
+            container: debian:trixie
+          - os: ubuntu-24.04-arm
+            artifact: neomusic-linux-arm64
+            container: debian:trixie
+          # macos-latest's SDK ships arm64e.x1 .tbd stubs that GHC 9.8's
+          # link step rejects (see ci.yml).
+          - os: macos-15
+            artifact: neomusic-macos-arm64
+            container: ""
+    steps:
+      # git has to be installed before checkout. ffmpeg is only for the test
+      # suite, matching ci.yml; the shipped binary calls it at run time.
+      - name: Container build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          apt-get update
+          apt-get install -y git curl ca-certificates xz-utils make gcc g++ pkg-config libgmp-dev zlib1g-dev libtinfo-dev ffmpeg
+      - name: ffmpeg (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ffmpeg
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # github.ref, not TAG: on a pull_request it is the merge ref.
+          ref: ${{ inputs.tag || github.ref }}
+      # The container runs as root on a workspace owned by the runner user;
+      # package-release.sh reads the revision with git.
+      - name: Trust the checkout
+        if: runner.os == 'Linux'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2
+        id: hs
+        with:
+          ghc-version: "9.8.4"
+          cabal-version: "3.16.1.0"
+      - name: Cache cabal
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ steps.hs.outputs.cabal-store }}
+            dist-newstyle
+          key: release-${{ matrix.os }}-cabal-${{ hashFiles('neomusic.cabal') }}
+          restore-keys: release-${{ matrix.os }}-cabal-
+      - run: cabal update
+      - name: Build
+        run: cabal build --enable-tests all
+      # The exact binary that ships passes the whole suite first.
+      - name: Test
+        run: cabal test --test-show-details=direct
+      - name: Tag matches package version
+        shell: sh
+        run: |
+          want="$(awk '/^version:/ { print $2 }' neomusic.cabal)"
+          case "$TAG" in v*) test "${TAG#v}" = "$want" || { echo "tag $TAG but neomusic.cabal is $want"; exit 1; };; esac
+          have=$(cabal run -v0 exe:neomusic -- --version | awk '{print $2}')
+          test "$want" = "$have" || { echo "neomusic.cabal is $want but neomusic --version says $have"; exit 1; }
+      - name: Install
+        run: |
+          mkdir -p dist-bin
+          cp "$(cabal list-bin exe:neomusic)" dist-bin/neomusic
+      # Ad-hoc signature: arm64 macOS refuses to run unsigned binaries, and
+      # copying can invalidate the linker's signature.
+      - name: Sign macOS executable
+        if: runner.os == 'macOS'
+        run: codesign --force --sign - dist-bin/neomusic
+      - name: Package
+        run: sh scripts/package-release.sh --binary dist-bin/neomusic
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist-release/*
+          if-no-files-found: error
+
+  install-test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            artifact: neomusic-linux-x86_64
+            container: debian:trixie
+          - os: ubuntu-24.04-arm
+            artifact: neomusic-linux-arm64
+            container: debian:trixie
+          - os: macos-15
+            artifact: neomusic-macos-arm64
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    steps:
+      # Only what the formula provides on Linux (gmp) plus python3 for the
+      # mocked samples test. No GHC, no cabal, no checkout: the archive has
+      # to stand on its own.
+      - name: Linux runtime
+        if: runner.os == 'Linux'
+        run: apt-get update && apt-get install -y libgmp10 python3
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ matrix.artifact }}
+      - name: Verify and run the downloaded archive on a fresh runner
+        env:
+          ARCHIVE: ${{ matrix.artifact }}
+        run: |
+          # The smoke script ships inside the archive; it checks the
+          # checksum itself before using anything else in it.
+          mkdir -p "$RUNNER_TEMP/script"
+          tar -xzf "$ARCHIVE.tar.gz" -C "$RUNNER_TEMP/script" "$ARCHIVE/scripts/smoke-release.sh"
+          sh "$RUNNER_TEMP/script/$ARCHIVE/scripts/smoke-release.sh" "$ARCHIVE.tar.gz"
+
+  publish:
+    if: github.event_name == 'push'
+    needs: install-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ env.TAG }}
+          files: artifacts/**/*
+          generate_release_notes: true
