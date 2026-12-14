@@ -6,3 +6,4 @@ output/
 *.o
 *.hi
 __pycache__/
+_site/

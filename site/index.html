@@ -1,0 +1,69 @@
+<section class="hero">
+<div class="hero-text">
+<h1>neomusic</h1>
+<p class="lede">Algebraic music notation. A score is plain text: steps, durations and the
+functions you build from them. neomusic renders it to audio and MIDI, and prints
+numeric sheets and LilyPond staves.</p>
+<p class="actions"><a class="button" href="#install">Install</a>
+<a class="button ghost" href="reference.html">Reference</a></p>
+</div>
+<figure class="hero-score">
+<pre><code>tempo 100
+tuning 12 at C4     -- step 0 = middle C
+
+instrument right = piano  staff treble
+instrument left  = piano  staff bass  gain 0.8
+
+a  = 0 0 7 7 9 9 7:2    -- n:d is d beats
+b  = 5 5 4 4 2 2 0:2
+c  = 7 7 5 5 4 4 2:2
+I  = (-12 -5)           -- a chord: C3 G3
+IV = (-7 -3)
+V  = (-17 -10)
+
+la = I:4 IV:2 I:2
+...
+right: a b c c a b
+left:  la lb lc lc la lb</code></pre>
+<audio controls preload="none" src="audio/twinkle.mp3"></audio>
+<figcaption>Excerpt from <code>examples/neomusic/twinkle.neomusic</code>, rendered by <code>neomusic render</code>.</figcaption>
+</figure>
+</section>
+
+<section class="points">
+<div><h3>Notes are numbers</h3><p>A step is a distance in a tuning (12-EDO from C4 by default, or any N-EDO for microtonal music). Letter names, bars and keys are views for engraving, not meaning.</p></div>
+<div><h3>Structure is reuse</h3><p>Name a phrase, transpose it, layer it, pass it to a function. The prelude's conveniences are ordinary definitions you can read and replace.</p></div>
+<div><h3>Sound in the score</h3><p>Oscillators, envelopes, signals within a note, SFZ recordings, rooms and the mix are all written in the same file and checked before anything renders.</p></div>
+</section>
+
+<section id="install">
+<h2>Install</h2>
+<p>Prebuilt binaries for macOS on Apple Silicon (15 or newer), Linux x86-64 and Linux arm64:</p>
+<pre><code>brew install hyperswine/tap/neomusic
+neomusic --version</code></pre>
+<p>Homebrew installs <code>ffmpeg</code> with it, which every format except WAV uses. Other tools are optional:
+<code>lilypond</code> for <code>export staff --pdf</code>, <code>python3</code> for <code>samples fetch</code>.
+Archives with checksums are also on the <a href="https://github.com/hyperswine/neomusic/releases">releases page</a>, and
+<code>cabal install exe:neomusic</code> builds from source with GHC 9.8.</p>
+<p>Recorded instruments (piano, strings, guitars, bass, drums) come separately, about 5 GB in all, so fetch only what you use:</p>
+<pre><code>neomusic samples fetch --only bass    # into ~/.local/share/neomusic/samples
+neomusic samples path                 # where they are
+neomusic samples clean                # remove them (brew uninstall leaves them)</code></pre>
+<p>Every file and directory neomusic touches is listed in <a href="reference.html">the reference</a>.</p>
+</section>
+
+<section id="quickstart">
+<h2>Quickstart</h2>
+<pre><code>cp "$(brew --prefix)/share/neomusic/examples/neomusic/twinkle.neomusic" .
+neomusic check twinkle.neomusic     # note count and length
+neomusic play twinkle.neomusic      # afplay on macOS, ffplay or aplay on Linux</code></pre>
+<p>Open <code>twinkle.neomusic</code> and change a phrase (each number is a step from C4,
+and <code>:2</code> doubles a note's length), then check and play it again. Then write it out:</p>
+<pre><code>neomusic render twinkle.neomusic -o twinkle.flac          # .wav .flac .mp3 .ogg .opus .m4a
+neomusic export midi twinkle.neomusic -o twinkle.mid
+neomusic export sheet twinkle.neomusic                    # numeric sheet in the terminal
+neomusic export staff twinkle.neomusic -o twinkle.ly --pdf   # needs lilypond</code></pre>
+<p><code>neomusic --help</code> lists every command, and <code>neomusic COMMAND --help</code> explains one.
+Exit status is 0 on success, 1 when a command fails, and 2 for a usage error.
+Next: <a href="examples.html">examples</a>, then <a href="reference.html">the reference</a>.</p>
+</section>
