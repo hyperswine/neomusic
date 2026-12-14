@@ -6,10 +6,33 @@ ordinary functions over them; bar lines, letter names and numeric notation
 are views, not semantics. Scores render to WAV, MP3 or FLAC audio, to MIDI,
 and optionally to LilyPond piano sheets.
 
-Start with [the language and score guide](docs/2026-09-22-NEOMUSIC-LANGUAGE.md).
-The [composition update](docs/2026-10-21-NEOMUSIC-COMPOSITION.md) records the
-current strength/expression, conductor and pitch-identity contracts and migration.
-The design notes, oldest first, are indexed in [docs/README.md](docs/README.md).
+**Docs:** [the 1.0 reference](docs/REFERENCE.md) (every command, language
+construct and Haskell module, and why) · [language guide](docs/2026-09-22-NEOMUSIC-LANGUAGE.md)
+· [CHANGELOG](CHANGELOG.md) · [what 1.0 freezes](docs/2026-12-14-V1-RELEASE-CRITERIA.md)
+· [site](https://hyperswine.github.io/neomusic/) · design notes, oldest first, in [docs/README.md](docs/README.md).
+
+## Quickstart
+
+```sh
+brew install hyperswine/tap/neomusic        # or build from source, below
+cp "$(brew --prefix)/share/neomusic/examples/neomusic/twinkle.neomusic" .
+neomusic check twinkle.neomusic             # prints the note count and length in seconds
+neomusic play twinkle.neomusic              # listen (afplay on macOS, ffplay/aplay on Linux)
+```
+
+Open `twinkle.neomusic`, change a phrase (each number is a step from C4;
+`:2` doubles a note's length), then check and play it again. Then write
+it out:
+
+```sh
+neomusic render twinkle.neomusic -o twinkle.flac       # .wav .flac .mp3 .ogg .opus .m4a
+neomusic export sheet twinkle.neomusic                 # numeric sheet in the terminal
+neomusic export staff twinkle.neomusic -o twinkle.ly --pdf   # needs lilypond
+neomusic samples fetch --only bass                     # ~300 MB of recorded bass
+neomusic play "$(brew --prefix)/share/neomusic/examples/neomusic/bass-recorded.neomusic"
+```
+
+`neomusic --help` lists every command; `neomusic COMMAND --help` explains one.
 
 ## Install with Homebrew
 
