@@ -27,6 +27,9 @@ permissions:
 
 env:
   MACOSX_DEPLOYMENT_TARGET: "15.0"
+  # Debian containers default to the POSIX locale; the test runner prints
+  # Unicode and would die with "cannot encode character" without this.
+  LANG: C.UTF-8
   # The tag being released. On a pull_request this is "N/merge" and only the
   # version check below reads it (it skips names that don't start with v).
   TAG: ${{ inputs.tag || github.ref_name }}

@@ -23,7 +23,8 @@ else
   (cd "$dir" && shasum -a 256 -c "$base.sha256")
 fi
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/neomusic-smoke.XXXXXX")
+# pwd -P: macOS's TMPDIR ends in '/', and neomusic prints normalised paths.
+work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/neomusic-smoke.XXXXXX")" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 tar -xzf "$dir/$base" -C "$work"
 pkg=$work/$name
@@ -48,6 +49,11 @@ test "$(head -c 4 "$work/out/twinkle.mid")" = MThd || fail "export midi did not 
 nm export sheet "$score" | grep -q . || fail "export sheet printed nothing"
 nm export staff "$score" -o "$work/out/twinkle.ly"
 grep -q '\\version' "$work/out/twinkle.ly" || fail "export staff did not write LilyPond"
+
+# Under the C locale too: the microtonal staff writes a ¢, which used to fail
+# with "cannot encode character" when the locale wasn't UTF-8.
+env -i HOME="$work/home" PATH=/usr/bin:/bin "$pkg/neomusic" export staff "$pkg/examples/neomusic/cents.neomusic" -o "$work/out/cents.ly" \
+  || fail "export staff failed under the C locale"
 
 want="$work/home/.local/share/neomusic/samples"
 test "$(nm samples path)" = "$want" || fail "samples path is $(nm samples path), want $want"

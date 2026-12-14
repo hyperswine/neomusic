@@ -7,7 +7,8 @@ import qualified Data.Vector.Unboxed as V
 import Control.Concurrent (forkOn, getNumCapabilities, newEmptyMVar, putMVar, readMVar)
 import Control.Exception (evaluate)
 import Data.ByteString.Builder (doubleLE, hPutBuilder)
-import System.IO (IOMode(WriteMode), hPutStrLn, stderr, withBinaryFile)
+import System.IO (IOMode(WriteMode), hPutStrLn, hSetEncoding, stderr, stdout, withBinaryFile)
+import GHC.IO.Encoding (setLocaleEncoding, utf8)
 import Control.Monad (forM_, when)
 import NeoMusic.Language
 import NeoMusic.Midi (midi)
@@ -29,6 +30,14 @@ import System.Exit (die, exitWith, ExitCode(..))
 
 main :: IO ()
 main = do
+  -- Scores, LilyPond files (which use ¢ for cents) and sheets are UTF-8 by
+  -- definition, not by locale. GHC's default follows the locale, so under
+  -- LANG=C (Debian containers, cron, ssh without AcceptEnv) reading a score
+  -- with a non-ASCII comment or writing a microtonal staff failed with
+  -- "cannot encode character". Fix the encoding once, before any handle opens.
+  setLocaleEncoding utf8
+  hSetEncoding stdout utf8
+  hSetEncoding stderr utf8
   args <- getArgs
   case parseArgs args of
     -- Usage errors exit 2 and runtime failures 1 (via 'die'), so a script can

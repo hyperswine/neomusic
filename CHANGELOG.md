@@ -19,6 +19,10 @@ tests and packages `neomusic-linux-x86_64`, `neomusic-linux-arm64` and
 `neomusic-macos-arm64` archives (each with a `.sha256`), smoke-tests every
 archive on a fresh runner, and publishes them to the GitHub release.
 
+Fixed: neomusic reads and writes UTF-8 whatever the locale. Under `LANG=C`, a score
+with a non-ASCII comment or a microtonal `export staff` (which writes `¢`) used to
+fail with "cannot encode character".
+
 ### Breaking changes and how to migrate
 
 - **The binary is renamed from `neo-music` to `neomusic`**, matching the
