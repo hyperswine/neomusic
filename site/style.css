@@ -1,0 +1,66 @@
+/* Plain and readable, in the spirit of hyperswine.github.io: system fonts,
+   its primary blue, light cards; follows the OS dark mode. */
+:root {
+  --fg: #1c1e21; --muted: #5f6368; --bg: #fff; --soft: #f5f6f8; --line: #e3e5e8;
+  --accent: #2b5a8a; --code-bg: #f6f8fa;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #e3e3e3; --muted: #a0a4a8; --bg: #1b1b1d; --soft: #242526; --line: #3a3b3c;
+          --accent: #7aa7d6; --code-bg: #242526; }
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+       color: var(--fg); background: var(--bg); }
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+header.top { border-bottom: 1px solid var(--line); }
+header.top .wrap { display: flex; align-items: center; justify-content: space-between; height: 56px; gap: 16px; }
+.brand { font-weight: 700; color: var(--fg); font-size: 18px; }
+header nav a { color: var(--muted); margin-left: 18px; font-size: 15px; }
+header nav a.active, header nav a:hover { color: var(--fg); text-decoration: none; }
+main { padding: 32px 20px 48px; }
+h1, h2, h3 { line-height: 1.25; }
+h2 { margin-top: 2.4em; padding-top: 0.2em; }
+.lede { font-size: 18px; color: var(--muted); }
+code { font-family: var(--mono); font-size: 0.9em; background: var(--code-bg); padding: 0.1em 0.3em; border-radius: 4px; }
+pre { background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px;
+      overflow-x: auto; line-height: 1.45; }
+pre code { background: none; padding: 0; font-size: 13.5px; }
+audio { width: 100%; max-width: 480px; margin: 6px 0; }
+.hero { display: grid; grid-template-columns: 1fr 1.15fr; gap: 40px; align-items: center; padding: 24px 0 8px; }
+.hero h1 { font-size: 44px; margin: 0 0 8px; }
+.hero figure { margin: 0; }
+.hero figcaption { color: var(--muted); font-size: 14px; }
+.actions { margin-top: 20px; }
+.button { display: inline-block; padding: 8px 18px; border-radius: 6px; background: var(--accent); color: #fff;
+          font-weight: 600; margin-right: 8px; }
+.button:hover { text-decoration: none; opacity: 0.9; }
+.button.ghost { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+.points { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 40px; }
+.points div { background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 4px 18px 10px; }
+.points h3 { font-size: 16px; }
+.points p { color: var(--muted); font-size: 15px; }
+.example { border-top: 1px solid var(--line); margin-top: 28px; }
+.example h2 { margin-top: 1em; }
+.example .file { font-size: 14px; margin: 0; }
+details summary { cursor: pointer; color: var(--accent); margin: 8px 0; }
+.listen li { margin: 4px 0; }
+.ref { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 36px; }
+.toc { position: sticky; top: 16px; align-self: start; max-height: calc(100vh - 32px); overflow-y: auto; font-size: 14px; }
+.toc ul { list-style: none; padding-left: 12px; margin: 0; }
+.toc > ul { padding-left: 0; }
+.toc li { margin: 3px 0; }
+.toc-title { font-weight: 600; margin-top: 0; }
+article table { border-collapse: collapse; width: 100%; font-size: 14.5px; display: block; overflow-x: auto; }
+article th, article td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; vertical-align: top; }
+article th { background: var(--soft); }
+article h1 { margin-top: 0; }
+footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; padding: 20px 0 32px; }
+@media (max-width: 800px) {
+  .hero, .points, .ref { grid-template-columns: 1fr; }
+  .toc { position: static; max-height: none; }
+  header nav a { margin-left: 10px; font-size: 14px; }
+}
