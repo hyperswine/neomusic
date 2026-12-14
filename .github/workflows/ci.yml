@@ -65,15 +65,29 @@ jobs:
           cabal run -v0 terra-bgm --project-file=cabal.project.pieces -- --check
           cabal run -v0 screw-anime --project-file=cabal.project.pieces -- --check
 
+      - name: Command line contract (help, version, exit codes)
+        shell: bash
+        run: |
+          nm() { cabal run -v0 exe:neomusic -- "$@"; }
+          want="$(awk '/^version:/ { print $2 }' neomusic.cabal)"
+          test "$(nm --version)" = "neomusic $want"
+          nm --help | grep -q 'usage: neomusic'
+          for c in check play render export analyze; do nm "$c" --help | grep -q "neomusic $c"; done
+          set +e
+          nm --no-such-flag 2>/dev/null; test $? -eq 2 || exit 1
+          nm check examples/neomusic/twinkle.neomusic --no-such-flag 2>/dev/null; test $? -eq 2 || exit 1
+          nm check does-not-exist.neomusic 2>/dev/null; test $? -eq 1 || exit 1
+          exit 0
+
       - name: Check examples (no external samples needed)
         run: |
           for f in articulation cents composition curves forest numeric-preview \
                    orchestral presets scale signals tempo ties twinkle voices; do
             echo "== $f"
-            cabal run -v0 neomusic -- check "examples/neomusic/$f.neomusic"
+            cabal run -v0 exe:neomusic -- check "examples/neomusic/$f.neomusic"
           done
 
       - name: Render smoke test (ffmpeg path)
         run: |
-          cabal run -v0 neomusic -- play examples/neomusic/twinkle.neomusic -o twinkle.flac
+          cabal run -v0 exe:neomusic -- render examples/neomusic/twinkle.neomusic -o twinkle.flac
           ffprobe -v error -show_entries stream=sample_rate,channels -of default=nw=1 twinkle.flac

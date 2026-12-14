@@ -95,6 +95,11 @@ library cli
   hs-source-dirs: app/cli
   exposed-modules:
         NeoMusic.Cli
+  -- Paths_neomusic gives --version the package version, so the two can't drift.
+  other-modules:
+        Paths_neomusic
+  autogen-modules:
+        Paths_neomusic
   build-depends: neomusic
 
 executable neomusic

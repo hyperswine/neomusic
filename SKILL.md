@@ -1,6 +1,6 @@
 ---
 name: neomusic
-description: Use when writing, editing, checking, rendering or mixing `.neomusic` scores, running the `neomusic` command (check, render, play, analyze, midi, sheet, hybrid, staff), defining NeoMusic sounds or SFZ-sampled instruments, or changing the NeoMusic Haskell library, prelude, tests or language server. Do NOT use for LilyPond, ABC, MusicXML, Sonic Pi, TidalCycles, Strudel or other notations, for DAW projects, or for general MIDI or audio processing with no `.neomusic` file involved.
+description: Use when writing, editing, checking, rendering or mixing `.neomusic` scores, running the `neomusic` command (check, render, play, export midi|sheet|staff, analyze), defining NeoMusic sounds or SFZ-sampled instruments, or changing the NeoMusic Haskell library, prelude, tests or language server. Do NOT use for LilyPond, ABC, MusicXML, Sonic Pi, TidalCycles, Strudel or other notations, for DAW projects, or for general MIDI or audio processing with no `.neomusic` file involved.
 ---
 
 # NeoMusic
@@ -20,7 +20,7 @@ The binary is not normally on PATH. Any GHC 9.8 works (9.8.2, 9.8.4).
 
 ```sh
 cabal build all                       # add -w ghc-9.8.x if several are installed
-NM=$(cabal list-bin neomusic)        # or: cabal run -v0 neomusic -- check FILE
+NM=$(cabal list-bin exe:neomusic)    # or: cabal run -v0 exe:neomusic -- check FILE
 $NM check examples/neomusic/twinkle.neomusic     # 86 notes, 28.8 seconds
 ```
 
@@ -162,16 +162,18 @@ library as read-only.
 | `check S` | note count and seconds; run after every edit |
 | `render S -o out.{wav,mp3,flac,ogg,opus,m4a}` | audio; all but WAV need FFmpeg; ogg also needs `libvorbis` in it (Homebrew's lacked it, so ogg failed here) |
 | `render S -o l.wav --loop` | seamless loop of the exact score length (game music) |
-| `play S` / `play S -o f` | plays aloud (*not run here*) / same as render |
+| `play S` | plays aloud (*not run here*); never writes a file |
 | `analyze S [--bars A-B \| --sections N] [--stems DIR]` | peaks, gain, LUFS, per-part levels, stems |
-| `midi S -o s.mid` | MIDI type 1, GM piano and channel 10 |
-| `sheet S [--marks]`, or `-o s.txt\|s.html` | numeric notation |
-| `hybrid S -o s.html` | numeric with bars (prototype) |
-| `staff S -o s.ly [--pdf] [--no-numbers]` | LilyPond; `--pdf` needs `lilypond` |
+| `export midi S -o s.mid` | MIDI type 1, GM piano and channel 10 |
+| `export sheet S [--marks]`, or `-o s.txt\|s.html` | numeric notation |
+| `export sheet S -o s.html --flat` | numeric with flat bars (0.x `hybrid`) |
+| `export staff S -o s.ly [--pdf] [--no-numbers]` | LilyPond; `--pdf` needs `lilypond` |
 
 Audio options: `--rate 8000..192000`, `--bits 16|24`, `--mp3-quality 0-9`,
-`--no-dither`. Outputs are overwritten silently. Exit is 0 or 1; `--help` prints
-usage with exit 1. In export commands `-o OUT` must directly follow the score.
+`--no-dither`, `--loop`. Options go anywhere after the command, as `--flag VALUE`
+or `--flag=VALUE`. Outputs are overwritten silently. Exit 0 success, 1 failure,
+2 usage error; `--help` (also `neomusic COMMAND --help`) and `--version` exit 0.
+0.x's `midi`/`sheet`/`hybrid`/`staff` commands and `play -o` fail with the 1.0 spelling.
 
 Renders are deterministic (seeded noise and dither), so you can compare files.
 

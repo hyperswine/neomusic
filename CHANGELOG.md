@@ -21,6 +21,19 @@ for 1.x: 1.x adds and fixes, and only 2.0 may break them.
 - **Licence changed from GPL-3.0-only to MIT** (Copyright (c) 2026 Jasen Qin
   (hyperswine)). Releases up to 0.3.0.0 remain available under GPL-3.0-only.
   `pieces/` keeps its own licence file.
+- **Command line regularised.** Every command takes its options in any order
+  around the score, as `--flag VALUE` or `--flag=VALUE`, once each; unknown
+  options are rejected by name; `-o` and `--output` are the same option.
+  - `midi`, `sheet`, `staff` move under `export`: `neomusic export midi|sheet|staff`.
+  - `hybrid FILE -o OUT.html` becomes `export sheet FILE -o OUT.html --flat`.
+  - `play FILE -o OUT` is refused: `play` only plays; use `render FILE -o OUT`.
+  - The old spellings fail with a message giving the new one.
+  - New: `--help`/`-h`, `--version`/`-V`, `neomusic COMMAND --help` and
+    `neomusic help [COMMAND]`, all exiting 0.
+  - Exit status is now 0 success, 1 the command failed (score, file or tool
+    error), 2 usage error. 0.x used 1 for usage errors too, and `--help` exited 1.
+  - Output extensions are checked before rendering (`render` must name one of
+    `.wav .mp3 .flac .ogg .opus .m4a`), so a typo fails at once.
 - **Haskell API: one name per meaning.**
   - `NeoMusic.Signal.Wave` is renamed `SignalWave` (constructors `Sine` and
     `Square` unchanged). `NeoMusic.Audio.Wave` keeps its name. Migrate: replace
