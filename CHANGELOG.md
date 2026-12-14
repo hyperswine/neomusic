@@ -14,6 +14,11 @@ Documentation: [docs/REFERENCE.md](docs/REFERENCE.md) is the single living
 reference; [docs/2026-12-14-V1-RELEASE-CRITERIA.md](docs/2026-12-14-V1-RELEASE-CRITERIA.md)
 defines the freeze.
 
+Releases: pushing a `v` tag runs `.github/workflows/release.yml`, which builds,
+tests and packages `neomusic-linux-x86_64`, `neomusic-linux-arm64` and
+`neomusic-macos-arm64` archives (each with a `.sha256`), smoke-tests every
+archive on a fresh runner, and publishes them to the GitHub release.
+
 ### Breaking changes and how to migrate
 
 - **The binary is renamed from `neo-music` to `neomusic`**, matching the
