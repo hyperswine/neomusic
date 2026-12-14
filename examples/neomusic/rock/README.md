@@ -14,7 +14,7 @@ root:
 ```sh
 python3 examples/neomusic/rock/prepare.py --samples "$HOME/neomusic-samples" --fetch
 export NEOMUSIC_SAMPLES="$HOME/neomusic-samples"
-cabal run neo-music -- play examples/neomusic/rock-kit.neomusic -o kit.wav
+cabal run neomusic -- play examples/neomusic/rock-kit.neomusic -o kit.wav
 ```
 
 `scripts/fetch-samples.py --only rock` does the same. The script checks each

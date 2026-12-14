@@ -74,8 +74,8 @@ playNow opts input = do
   case pickPlayer os available "" of
     Nothing -> die ("play: no audio player found on PATH (tried "
       ++ intercalate ", " (map fst (playerCandidates os))
-      ++ "). Install one, or write a file with: neo-music render "++input++" -o out.wav")
-    Just _ -> withSystemTempDirectory "neo-music" $ \dir -> do
+      ++ "). Install one, or write a file with: neomusic render "++input++" -o out.wav")
+    Just _ -> withSystemTempDirectory "neomusic" $ \dir -> do
       let wav = dir </> "play.wav"
       renderTo opts input wav
       case pickPlayer os available wav of
@@ -185,7 +185,7 @@ analyzeFile opts input = do
   case ffmpeg of
     _ | V.null l -> putStrLn "Integrated loudness/true peak undefined: empty render."
     Nothing -> putStrLn "Integrated loudness/true peak unavailable: install ffmpeg."
-    Just program -> withSystemTempDirectory "neo-music-analysis" $ \dir -> do
+    Just program -> withSystemTempDirectory "neomusic-analysis" $ \dir -> do
       let raw = dir </> "master.f64"
       withBinaryFile raw WriteMode $ \handle ->
         forM_ [0, 4096 .. V.length l - 1] $ \offset ->

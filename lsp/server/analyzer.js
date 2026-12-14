@@ -1092,7 +1092,7 @@ function findRefAt(analysis, position) {
 }
 
 /**
- * Parse error output from `neo-music check` into LSP Diagnostic objects.
+ * Parse error output from `neomusic check` into LSP Diagnostic objects.
  */
 function parseCliDiagnostics(stderr, rawText) {
   const trimmed = (stderr || '').trim();
@@ -1109,7 +1109,7 @@ function parseCliDiagnostics(stderr, rawText) {
     return [{
       range: makeRange(lineIdx, startCol, Math.max(startCol + 1, lineLen)),
       severity: DiagnosticSeverity.Error,
-      source: 'neo-music check',
+      source: 'neomusic check',
       message: parsecMatch[3].trim().replace(/\s+/g, ' '),
     }];
   }
@@ -1122,7 +1122,7 @@ function parseCliDiagnostics(stderr, rawText) {
     return [{
       range: makeRange(lineIdx, 0, Math.max(1, lineLen)),
       severity: DiagnosticSeverity.Error,
-      source: 'neo-music check',
+      source: 'neomusic check',
       message: trimmed,
     }];
   }
@@ -1131,7 +1131,7 @@ function parseCliDiagnostics(stderr, rawText) {
   return [{
     range: makeRange(0, 0, Math.max(1, (lines[0] || '').length)),
     severity: DiagnosticSeverity.Error,
-    source: 'neo-music check',
+    source: 'neomusic check',
     message: trimmed,
   }];
 }

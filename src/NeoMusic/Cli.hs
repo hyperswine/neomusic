@@ -1,4 +1,4 @@
--- | Command-line parsing for @neo-music@, kept pure so it can be tested.
+-- | Command-line parsing for @neomusic@, kept pure so it can be tested.
 module NeoMusic.Cli
   ( Invocation (..), AudioOpts (..), defaultAudioOpts, AnalyzeOpts (..), defaultAnalyzeOpts, parseArgs, usage
   , playerCandidates, pickPlayer
@@ -45,13 +45,13 @@ defaultAnalyzeOpts = AnalyzeOpts { optBars = Nothing, optSections = Nothing, opt
 
 usage :: String
 usage = unlines
-  [ "usage: neo-music render song.neomusic -o out.{wav|mp3|flac|ogg|opus|m4a} [audio options]"
-  , "       neo-music play song.neomusic [-o out.wav] [audio options]   (no -o: render and play now)"
-  , "       neo-music {midi|sheet|hybrid|staff} song.neomusic -o output [sheet/hybrid: --marks] [staff: --pdf --no-numbers]"
-  , "       neo-music sheet song.neomusic [--marks]      (numeric sheet to stdout)"
-  , "       neo-music check song.neomusic [--assets]"
+  [ "usage: neomusic render song.neomusic -o out.{wav|mp3|flac|ogg|opus|m4a} [audio options]"
+  , "       neomusic play song.neomusic [-o out.wav] [audio options]   (no -o: render and play now)"
+  , "       neomusic {midi|sheet|hybrid|staff} song.neomusic -o output [sheet/hybrid: --marks] [staff: --pdf --no-numbers]"
+  , "       neomusic sheet song.neomusic [--marks]      (numeric sheet to stdout)"
+  , "       neomusic check song.neomusic [--assets]"
   , "             (the score and its sound settings, opening no recordings; --assets then checks the recordings it declares)"
-  , "       neo-music analyze song.neomusic [--bars A-B | --sections N] [--stems DIR]"
+  , "       neomusic analyze song.neomusic [--bars A-B | --sections N] [--stems DIR]"
   , "             (peaks, master gain, active notes; each part's level in the mix, by window; LUFS)"
   , ""
   , "audio options:"
@@ -73,7 +73,7 @@ usage = unlines
 parseArgs :: [String] -> Either String Invocation
 parseArgs args = case args of
   "render" : input : rest -> parseAudio False input rest >>= \a -> case a of
-    Audio _ _ Nothing _ -> Left "render needs an output file: neo-music render song.neomusic -o out.wav"
+    Audio _ _ Nothing _ -> Left "render needs an output file: neomusic render song.neomusic -o out.wav"
     _ -> Right a
   "play" : input : rest -> parseAudio True input rest
   [command, input, "-o", output] | command `elem` ["midi", "sheet", "hybrid", "staff"] ->

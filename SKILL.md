@@ -1,6 +1,6 @@
 ---
 name: neomusic
-description: Use when writing, editing, checking, rendering or mixing `.neomusic` scores, running the `neo-music` command (check, render, play, analyze, midi, sheet, hybrid, staff), defining NeoMusic sounds or SFZ-sampled instruments, or changing the NeoMusic Haskell library, prelude, tests or language server. Do NOT use for LilyPond, ABC, MusicXML, Sonic Pi, TidalCycles, Strudel or other notations, for DAW projects, or for general MIDI or audio processing with no `.neomusic` file involved.
+description: Use when writing, editing, checking, rendering or mixing `.neomusic` scores, running the `neomusic` command (check, render, play, analyze, midi, sheet, hybrid, staff), defining NeoMusic sounds or SFZ-sampled instruments, or changing the NeoMusic Haskell library, prelude, tests or language server. Do NOT use for LilyPond, ABC, MusicXML, Sonic Pi, TidalCycles, Strudel or other notations, for DAW projects, or for general MIDI or audio processing with no `.neomusic` file involved.
 ---
 
 # NeoMusic
@@ -20,7 +20,7 @@ The binary is not normally on PATH. Any GHC 9.8 works (9.8.2, 9.8.4).
 
 ```sh
 cabal build all                       # add -w ghc-9.8.x if several are installed
-NM=$(cabal list-bin neo-music)        # or: cabal run -v0 neo-music -- check FILE
+NM=$(cabal list-bin neomusic)        # or: cabal run -v0 neomusic -- check FILE
 $NM check examples/neomusic/twinkle.neomusic     # 86 notes, 28.8 seconds
 ```
 
@@ -237,7 +237,7 @@ cabal run -v0 screw-anime --project-file=cabal.project.pieces -- --check
 All of the above passed. With samples set, all scores in `examples/neomusic` pass
 `check`; CI checks the sample-free ones ([ci.yml](.github/workflows/ci.yml)).
 Layout: `src/NeoMusic/` `Pitch, Recording, Audio, Signal, Score, Language, Midi,
-Numeric, Sheet, Analysis, Cli, Prelude`; `app/neo-music`; `test/golden`. A change
+Numeric, Sheet, Analysis, Cli, Prelude`; `app/neomusic`; `test/golden`. A change
 of meaning must update goldens deliberately and say so; a new language word also
 goes in LANGUAGE and `lsp/`. Docs are dated and never renamed: add a page and an
 index line.

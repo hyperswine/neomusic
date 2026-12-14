@@ -315,7 +315,7 @@ documentAssets input = do
   pure (nub (concat [paths e | (_, VoiceSound e) <- defs]), nub [p | Just p <- roomPaths])
 
 -- | Read a document and the recordings it names. Each is found relative to
--- the document, then under each search directory (neo-music passes
+-- the document, then under each search directory (neomusic passes
 -- @NEOMUSIC_SAMPLES@).
 loadDocument :: [FilePath] -> FilePath -> IO (Either String Document)
 loadDocument dirs path = do
@@ -489,7 +489,7 @@ resolveSounds recordings defs = do
         VReleases p -> A.Releases <$> setFor p
       setFor p = case recordings of
         Deferred -> Right (placeholderSet p)
-        Loaded assets -> maybe (Left ("recordings are not loaded: " ++ p ++ " (read the document with loadDocument, as neo-music does)"))
+        Loaded assets -> maybe (Left ("recordings are not loaded: " ++ p ++ " (read the document with loadDocument, as neomusic does)"))
                            Right (M.lookup p (sampleSets assets))
   M.fromList <$> mapM (\name -> (,) name <$> resolve [] name) names
 
@@ -666,7 +666,7 @@ parseDocumentFrom recordings input = do
           Just path -> do
             impulse <- case recordings of
               Deferred -> Right (placeholderRoom path)
-              Loaded assets -> maybe (Left ("recordings are not loaded: " ++ path ++ " (read the document with loadDocument, as neo-music does)"))
+              Loaded assets -> maybe (Left ("recordings are not loaded: " ++ path ++ " (read the document with loadDocument, as neomusic does)"))
                                  Right (M.lookup path (rooms assets))
             room <- foldM (\r (field, x) -> case field of
               "wet" -> Right r {A.roomWet = x}

@@ -75,7 +75,7 @@ function findNeoMusicBinary(docPath) {
       cur = parent;
     }
   }
-  // Look inside dist-newstyle for the newest built neo-music binary
+  // Look inside dist-newstyle for the newest built neomusic binary
   const found = [];
   for (const root of roots) {
     const dist = path.join(root, 'dist-newstyle', 'build');
@@ -93,7 +93,7 @@ function findNeoMusicBinary(docPath) {
         const full = path.join(dir, e.name);
         if (e.isDirectory()) {
           queue.push(full);
-        } else if (e.isFile() && e.name === 'neo-music') {
+        } else if (e.isFile() && e.name === 'neomusic') {
           try {
             fs.accessSync(full, fs.constants.X_OK);
             const stat = fs.statSync(full);
@@ -107,7 +107,7 @@ function findNeoMusicBinary(docPath) {
     found.sort((a, b) => b.mtime - a.mtime);
     return found[0].full;
   }
-  return 'neo-music';
+  return 'neomusic';
 }
 
 // JSON-RPC 2.0 Framing over stdio
