@@ -10,6 +10,10 @@ The first stable release. Score meaning, the command line and the public
 Haskell modules listed in `docs/2026-12-14-V1-RELEASE-CRITERIA.md` are frozen
 for 1.x: 1.x adds and fixes, and only 2.0 may break them.
 
+Documentation: [docs/REFERENCE.md](docs/REFERENCE.md) is the single living
+reference; [docs/2026-12-14-V1-RELEASE-CRITERIA.md](docs/2026-12-14-V1-RELEASE-CRITERIA.md)
+defines the freeze.
+
 ### Breaking changes and how to migrate
 
 - **The binary is renamed from `neo-music` to `neomusic`**, matching the

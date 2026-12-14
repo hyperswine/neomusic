@@ -9,6 +9,10 @@ being rewritten. When two pages disagree, the later date wins.
 
 The repository [README](../README.md) and the [terra-bgm note](../pieces/terra-bgm/README.md) stay beside the code they describe.
 
+## Living references
+
+[REFERENCE](REFERENCE.md) is the one page kept current: every command, language construct and public Haskell module, with why each is the way it is. It is the only undated page here, and it is updated in place. Dated pages before 2026-12-14 write the command as `neo-music`, the 0.x name.
+
 ## Adding a page
 
 Name it with today's date, add one line to the end of the list below, and say
@@ -55,3 +59,4 @@ Pages written before 2026-10-21 came from HaskPlayground, where they moved into 
 | 2026-11-18 | [TERRA-FRONT-LINE](2026-11-18-TERRA-FRONT-LINE.md) | Terra II soundtrack candidate: progressive electronic in B minor, 124 BPM, sixteenth-note bass against a treble arp, beat-synced ducking synth strings, violin, steel and nylon guitar, piano; exported as a seamless loop |
 | 2026-11-27 | [SMT-SUITE](2026-11-27-SMT-SUITE.md) | SMT-inspired suite (`Ritual` and `Night Walk`) plus `releases`, `choke`/`mono strings`, `--loop`, and per-part `analyze` |
 | 2026-12-01 | [RELEASE-1.0](2026-12-01-RELEASE-1.0.md) | proposed compatibility, installation and musical acceptance decisions, M1 trial findings and candidate rehearsal |
+| 2026-12-14 | [V1-RELEASE-CRITERIA](2026-12-14-V1-RELEASE-CRITERIA.md) | what 1.0 freezes (scores, CLI, ten public modules), the exit criteria, and that changes after 1.0 start as GitHub issues |
