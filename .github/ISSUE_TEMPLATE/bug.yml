@@ -1,0 +1,59 @@
+name: Bug report
+description: neomusic did something wrong, crashed, or disagrees with docs/REFERENCE.md
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. The smallest score that shows the problem helps most.
+        If it involves recorded instruments, say which library (`neomusic samples path` shows where they are).
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `neomusic --version`
+      placeholder: neomusic 1.0.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS (Apple Silicon)
+        - Linux x86-64
+        - Linux arm64
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - brew install hyperswine/tap/neomusic
+        - release archive from GitHub
+        - built from source (cabal)
+    validations:
+      required: true
+  - type: textarea
+    id: score
+    attributes:
+      label: Score
+      description: The smallest .neomusic score that shows the problem
+      render: text
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: The exact command, everything it printed, and its exit status (`echo $?`)
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: If docs/REFERENCE.md says otherwise, link the section
+    validations:
+      required: true
