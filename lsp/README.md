@@ -24,6 +24,8 @@ Or symlink it into your VS Code extensions folder:
 ln -s /path/to/neomusic/lsp ~/.vscode/extensions/neomusic-lsp
 ```
 
+The included Motif Matrix file icon is a fallback for `.neomusic` scores. A file icon theme can provide its own icon instead.
+
 ## Standalone LSP Server (Neovim, Helix, Zed, Emacs)
 
 `server/server.js` speaks standard LSP 3.17 JSON-RPC 2.0 over stdio:

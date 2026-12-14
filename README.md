@@ -1,5 +1,10 @@
 # NeoMusic
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/brand/n9-lockup-dark.svg">
+  <img src="assets/brand/n9-lockup-light.svg" width="300" alt="NeoMusic Motif Matrix wordmark">
+</picture>
+
 Algebraic music notation in Haskell. A `.neomusic` score is a small set of
 uninterpreted primitives (pitch, duration, gate, signals over a note) plus
 ordinary functions over them; bar lines, letter names and numeric notation
@@ -9,7 +14,7 @@ and optionally to LilyPond piano sheets.
 **Docs:** [the 1.0 reference](docs/REFERENCE.md) (every command, language
 construct and Haskell module, and why) · [language guide](docs/2026-09-22-NEOMUSIC-LANGUAGE.md)
 · [CHANGELOG](CHANGELOG.md) · [what 1.0 freezes](docs/2026-12-14-V1-RELEASE-CRITERIA.md)
-· [site](https://hyperswine.github.io/neomusic/) · design notes, oldest first, in [docs/README.md](docs/README.md).
+· [site](https://hyperswine.github.io/neomusic/) · [brand assets](assets/brand/README.md) · design notes, oldest first, in [docs/README.md](docs/README.md).
 
 ## Quickstart
 
