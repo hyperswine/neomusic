@@ -8,14 +8,14 @@ import Data.ByteString.Builder
 import Data.List (nub, nubBy, sortOn)
 import qualified Data.Map.Strict as M
 import Data.Ratio (denominator, numerator)
-import qualified NeoMusic.Pitch as A
+import qualified NeoMusic.Pitch as P
 import NeoMusic.Score hiding (n)
 
-midiPitch :: A.Tuning -> A.Step -> Either String Int
-midiPitch t (A.Step x) = do
-  unless (A.f0 t > 0 && not (isInfinite (A.f0 t)) && abs (A.ratio t - 2 ** (1/12)) < 1e-10)
+midiPitch :: P.Tuning -> P.Step -> Either String Int
+midiPitch t (P.Step x) = do
+  unless (P.f0 t > 0 && not (isInfinite (P.f0 t)) && abs (P.ratio t - 2 ** (1/12)) < 1e-10)
     (Left "view requires 12-EDO tuning")
-  let base = 69 + 12 * logBase 2 (A.f0 t / 440)
+  let base = 69 + 12 * logBase 2 (P.f0 t / 440)
   unless (not (isNaN base || isInfinite base) && abs (base - fromInteger (round base)) < 1e-6)
     (Left "view requires a reference frequency on the 12-TET grid")
   let p = round base + toInteger x

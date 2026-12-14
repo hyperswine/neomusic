@@ -237,7 +237,7 @@ cabal run -v0 screw-anime --project-file=cabal.project.pieces -- --check
 All of the above passed. With samples set, all scores in `examples/neomusic` pass
 `check`; CI checks the sample-free ones ([ci.yml](.github/workflows/ci.yml)).
 Layout: `src/NeoMusic/` `Pitch, Recording, Audio, Signal, Score, Language, Midi,
-Numeric, Sheet, Analysis, Cli, Prelude`; `app/neomusic`; `test/golden`. A change
+Numeric, Sheet, Analysis, Prelude`; `app/neomusic` and `app/cli`; `test/golden`. A change
 of meaning must update goldens deliberately and say so; a new language word also
 goes in LANGUAGE and `lsp/`. Docs are dated and never renamed: add a page and an
 index line.

@@ -9,7 +9,7 @@
 -- 'Start' are for humanizing: a repeatable random signal, and a signal's value
 -- at the note's start, held. See docs/2026-10-13-NEOMUSIC-SIGNALS.md and docs/2026-10-14-NEOMUSIC-HUMANIZE.md.
 module NeoMusic.Signal
-  ( Signal(..), Wave(..)
+  ( Signal(..), SignalWave(..)
   , plus, times, negateSignal, constantValue, terms, factors
   , validPoints, hasCents, oscillates, signalBounds, valueAt, withoutOsc
   , pointsValue, restrictTo, exactAt, noiseKnot
@@ -20,12 +20,16 @@ import Data.Bits (shiftR, xor)
 import Data.List (nub, sort)
 import Data.Word (Word64)
 
-data Wave = Sine | Square deriving (Eq, Show)
+-- | The shape of a signal oscillator ('Osc'). Named 'SignalWave', not 'Wave', so it
+-- never clashes with "NeoMusic.Audio"'s 'NeoMusic.Audio.Wave' (a synth
+-- oscillator's waveform): "NeoMusic.Score" re-exports this module, and both used
+-- to be importable unqualified as @Wave@ with different constructors.
+data SignalWave = Sine | Square deriving (Eq, Show)
 
 data Signal
   = Const Rational                   -- ^ a number is a constant signal
   | Points [(Rational, Rational)]    -- ^ breakpoints @(u, value)@ over the note, linear between
-  | Osc Wave Rational                -- ^ unit wave, rate in cycles per beat, starting at phase 0
+  | Osc SignalWave Rational                -- ^ unit wave, rate in cycles per beat, starting at phase 0
   | Signal :+: Signal
   | Signal :*: Signal
   | Cents Signal                     -- ^ this part is in cents, not steps

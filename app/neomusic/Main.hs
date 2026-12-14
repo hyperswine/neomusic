@@ -4,7 +4,6 @@ import qualified Data.ByteString.Lazy as BL
 import qualified NeoMusic.Audio as A
 import qualified NeoMusic.Analysis as Analysis
 import qualified Data.Vector.Unboxed as V
-import qualified Data.Vector.Unboxed as VU
 import Control.Concurrent (forkOn, getNumCapabilities, newEmptyMVar, putMVar, readMVar)
 import Control.Exception (evaluate)
 import Data.ByteString.Builder (doubleLE, hPutBuilder)
@@ -207,7 +206,7 @@ analyzeFile opts input = do
       -- The next few stems are started on other cores while this one is
       -- written; no more than those are in memory at once.
       let start (i, (_, sl, sr)) = do
-            _ <- forkOn (i `mod` cores) (evaluate (VU.length sl + VU.length sr) >> pure ())
+            _ <- forkOn (i `mod` cores) (evaluate (V.length sl + V.length sr) >> pure ())
             pure ()
           write _ [] = pure (0 :: Int)
           write i all'@((name, sl, sr) : more) = do
