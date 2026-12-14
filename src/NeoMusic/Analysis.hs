@@ -4,7 +4,7 @@
 -- Each part is measured on its own stem: its notes with its share of the
 -- reverb, which add up to the premaster mix.
 module NeoMusic.Analysis
-  ( Peak(..), Analysis(..), PartLevel(..), Window(..), analyze, analyzeIn, analyzeWith, stemLevels, assemble
+  ( Peak(..), Analysis(..), PartLevel(..), Window(..), analyze, analyzeWindows, stemLevels, assemble
   , stereoPeak, decibels, integrated, report ) where
 
 import qualified Data.Vector.Unboxed as V
@@ -57,20 +57,18 @@ stereoPeak l r = if peakAmplitude rp > peakAmplitude lp
 decibels :: Double -> Double
 decibels x = 20 * logBase 10 x
 
+-- | The whole render measured as one window: the common case.
 analyze :: Mix -> Timeline -> Either String (Analysis, V.Vector Double, V.Vector Double)
-analyze = analyzeIn (0, maxBound)
+analyze = analyzeWindows [(0, maxBound)]
 
--- | 'analyze' with the mix and every part measured over the samples from
--- @from@ to @to@ of 'windows', clamped to the render, at the scale the whole
--- mix is mastered to. The levels are found one part at a time, each stem
--- measured and released before the next is rendered, so a consumer that walks
--- them in order holds one stem at a time.
-analyzeIn :: (Int, Int) -> Mix -> Timeline -> Either String (Analysis, V.Vector Double, V.Vector Double)
-analyzeIn range = analyzeWith [range]
-
--- | 'analyzeIn' over several windows at once, in the order given.
-analyzeWith :: [(Int, Int)] -> Mix -> Timeline -> Either String (Analysis, V.Vector Double, V.Vector Double)
-analyzeWith ranges mix timeline = do
+-- | The mix and every part measured over each window of samples @(from, to)@,
+-- in the order given and clamped to the render, at the scale the whole mix is
+-- mastered to. The render is made once; each stem is measured and released
+-- before the next is rendered, so a consumer that walks them in order holds one
+-- stem at a time. (This replaces 0.x's @analyzeIn@ and @analyzeWith@: one window
+-- is just a one-element list, so a third name added nothing.)
+analyzeWindows :: [(Int, Int)] -> Mix -> Timeline -> Either String (Analysis, V.Vector Double, V.Vector Double)
+analyzeWindows ranges mix timeline = do
   rendered <- renderTimelinePremaster mix timeline
   stems <- partStems mix timeline
   pure (assemble ranges mix timeline rendered stems (stemLevels ranges mix timeline rendered stems))
@@ -103,7 +101,7 @@ stemLevels ranges mix timeline (l, r, out) stems = map perStem stems
            (max (peakOf pl) (peakOf pr))
            (length [v | v <- notes timeline, partStemName v == name, start v >= t0, start v < t1])
 
--- | 'analyzeWith' from a render and its stems' levels, so the whole is
+-- | 'analyzeWindows' from a render and its stems' levels, so the whole is
 -- rendered once and the stems can be handed to separate threads: @parts@ is
 -- every stem's level in every window, as 'stemLevels' lists them.
 assemble :: [(Int, Int)] -> Mix -> Timeline -> (V.Vector Double, V.Vector Double, Double -> Double)

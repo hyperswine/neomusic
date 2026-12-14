@@ -64,28 +64,44 @@ common deps
       , temporary
       , vector
 
+-- The public API, frozen for 1.x (docs/2026-12-14-V1-RELEASE-CRITERIA.md):
+-- 1.x may add to these modules but not remove or change what they export.
 library
   import: warnings, deps
   hs-source-dirs: src
   exposed-modules:
         NeoMusic.Analysis
       , NeoMusic.Audio
-      , NeoMusic.Cli
       , NeoMusic.Language
       , NeoMusic.Midi
       , NeoMusic.Numeric
       , NeoMusic.Pitch
-      , NeoMusic.Prelude
       , NeoMusic.Recording
       , NeoMusic.Score
       , NeoMusic.Sheet
       , NeoMusic.Signal
+  -- The prelude's text is an implementation detail of NeoMusic.Language: the
+  -- prelude's definitions are documented as language (docs/REFERENCE.md), not
+  -- as a Haskell value someone could depend on.
+  other-modules:
+        NeoMusic.Prelude
+
+-- The command line is not library API. It lives in a private sublibrary rather
+-- than inside the executable so the test suite can still test the parser
+-- (a test-suite cannot import an executable's modules).
+library cli
+  import: warnings, deps
+  visibility: private
+  hs-source-dirs: app/cli
+  exposed-modules:
+        NeoMusic.Cli
+  build-depends: neomusic
 
 executable neomusic
   import: warnings, deps
   main-is: Main.hs
   hs-source-dirs: app/neomusic
-  build-depends: neomusic
+  build-depends: neomusic, neomusic:cli
   -- Four cores: `analyze` measures the parts in parallel, one stem on each.
   ghc-options: -O2 -threaded -rtsopts "-with-rtsopts=-N4"
 
@@ -101,5 +117,5 @@ test-suite neomusic-test
     , GoldenTests
     , NeoMusicScoreTests
     , NeoMusicTests
-  build-depends: neomusic, hedgehog
+  build-depends: neomusic, neomusic:cli, hedgehog
   ghc-options: -threaded -rtsopts -with-rtsopts=-N

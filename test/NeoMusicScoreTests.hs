@@ -16,7 +16,7 @@ import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 import Control.Exception (evaluate)
 import Control.Monad (forM_)
-import qualified NeoMusic.Pitch as A
+import qualified NeoMusic.Pitch as P
 import NeoMusic.Recording (Recording(..), Region(..), SampleSet(..))
 import NeoMusic.Score
 import NeoMusic.Language
@@ -78,7 +78,7 @@ scoreGroup = Group "NeoMusic score and views"
       doc <- evalEither (parseDocument (header++"x = 0 -2 (4 7) _:2\nf y = y [x + 1]\nright: rev [f [9:1/2]] -- done\n"))
       (beats,es) <- evalEither (flatten (score doc))
       beats === 11/2
-      map (pitches . event) es === [[],[A.Step 5,A.Step 8],[A.Step (-1)],[A.Step 1],[A.Step 9]]
+      map (pitches . event) es === [[],[P.Step 5,P.Step 8],[P.Step (-1)],[P.Step 1],[P.Step 9]]
       map (dur . event) es === [2,1,1,1,1/2]
       scaled <- evalEither (parseDocument (header++"right: vel 0.5 [0 2]*2:1/2 & stretch 2 [7 - 1]\n"))
       (d,_) <- evalEither (flatten (score scaled))
@@ -86,7 +86,7 @@ scoreGroup = Group "NeoMusic score and views"
   , ("parallel retrograde and fractional timing", withTests 1 $ property $ do
       doc <- evalEither (parseDocument (header++"right: rev [0 & 7:2]"))
       (_,es) <- evalEither (flatten (score doc))
-      [(onset e,pitches (event e)) | e <- es] === [(1,[A.Step 0]),(0,[A.Step 7])]
+      [(onset e,pitches (event e)) | e <- es] === [(1,[P.Step 0]),(0,[P.Step 7])]
       let phrase = concat (replicate 10 (hit [0] (1/3) 1))
           a = Line "right" phrase
       timeline <- evalEither (render perf a)
@@ -108,7 +108,7 @@ scoreGroup = Group "NeoMusic score and views"
       sheet <- evalEither (engrave perf view music)
       assert ("~" `isInfixOf` sheet && "\\\\" `isInfixOf` sheet))
   , ("strict sheet/MIDI bounds and exact tick resolution", withTests 1 $ property $ do
-      let micro = perf {instruments=M.singleton "right" defaultInstrument {tuning=A.Tuning 440 (2 ** (1/24))}}
+      let micro = perf {instruments=M.singleton "right" defaultInstrument {tuning=P.Tuning 440 (2 ** (1/24))}}
           note = Line "right" (n 0)
       let percussion = perf {instruments=M.singleton "right" defaultInstrument {timbre=A.Classic A.kick, pitchIdentity=Unpitched}}
       assert (isLeft (midi percussion note))
@@ -181,7 +181,7 @@ scoreGroup = Group "NeoMusic score and views"
       assert (isLeft (midi slow music))
       assert (isLeft (midi slow (Silence 0))))
   , ("unit-ratio tuning keeps cents independent of steps", withTests 1 $ property $ do
-      let p = perf {instruments = M.singleton "right" defaultInstrument {tuning = A.Tuning 220 1}}
+      let p = perf {instruments = M.singleton "right" defaultInstrument {tuning = P.Tuning 220 1}}
           ramp = Points [(0,0),(1,100)]
           contourOf sig = do
             t <- evalEither (render p (Line "right" (addPitch sig (n 7))))
@@ -199,7 +199,7 @@ scoreGroup = Group "NeoMusic score and views"
       -- Mixed step/cents arithmetic also keeps its meaning in ordinary,
       -- microtonal and descending tunings.
       mapM_ (\r -> do
-        let tuned = p {instruments = M.singleton "right" defaultInstrument {tuning = A.Tuning 220 r}}
+        let tuned = p {instruments = M.singleton "right" defaultInstrument {tuning = P.Tuning 220 r}}
             shape = Points [(0,1),(1,2)] :*: (Points [(0,0),(1,12)] :+: Cents ramp)
         t <- evalEither (render tuned (Line "right" (addPitch shape (n 0))))
         let c = A.pitchMod (head (A.notes t))
@@ -226,7 +226,7 @@ scoreGroup = Group "NeoMusic score and views"
       assert (isLeft (validate perf {bpm=0} note))
       mapM_ (\i -> assert (isLeft (validate perf {instruments=M.singleton "right" i} note)))
         [ defaultInstrument {pan=1.5}, defaultInstrument {gain= -1}, defaultInstrument {send=2}
-        , defaultInstrument {tuning=A.Tuning 0 2}, defaultInstrument {timbre=A.Classic A.pianoPatch {A.resonance=1}} ]
+        , defaultInstrument {tuning=P.Tuning 0 2}, defaultInstrument {timbre=A.Classic A.pianoPatch {A.resonance=1}} ]
       -- Declared-but-unused instruments are still checked.
       assert (isLeft (validate perf {instruments=M.insert "spare" defaultInstrument {pan=9} (instruments perf)} note)))
   , ("gate: sounding length is a ratio, separate from occupied time", property $ do
@@ -505,7 +505,7 @@ scoreGroup = Group "NeoMusic score and views"
       assert (and [abs (A.hz u / A.hz v - 1) < 1e-12 | (u, v) <- zip (A.notes a) (A.notes b)])
       map centsOf (detuneBy 5 (detuneBy (-19) (n 4))) === [-14]
       map centsOf (transpose 7 (detuneBy 3 (n 0))) === [3]
-      [(pitches e, centsOf e) | e <- invert (detuneBy 3 (n 4))] === [([A.Step (-4)], -3)]
+      [(pitches e, centsOf e) | e <- invert (detuneBy 3 (n 4))] === [([P.Step (-4)], -3)]
       map centsOf (detuneBy 9 rest) === [0]
       doc <- evalEither (parseDocument (header++"right: 0:4 & cents -14 [4:4] & cents 1/2 [7:4]\n"))
       (_, es) <- evalEither (flatten (score doc))
@@ -546,15 +546,15 @@ scoreGroup = Group "NeoMusic score and views"
       map (vel . event) vs === [0.25, 0.01]
       -- A number parameter in a music position is a note at that step.
       ts <- events "triad #r = r & [r + 4] & [r + 7]\nright: triad 2\n"
-      sort (map (pitches . event) ts) === [[A.Step 2], [A.Step 6], [A.Step 9]]
+      sort (map (pitches . event) ts) === [[P.Step 2], [P.Step 6], [P.Step 9]]
       -- Suffixes take one atom: a name, a literal fraction, or parentheses.
       ss <- events "f #k x = x:(1/k) [x + k]*k\nright: f 2 [0]\n"
       map (dur . event) ss === [1/2, 1, 1]
-      map (pitches . event) ss === [[A.Step 0], [A.Step 2], [A.Step 2]]
+      map (pitches . event) ss === [[P.Step 0], [P.Step 2], [P.Step 2]]
       -- '-2' is a negative number; '- 2' subtracts.
       ns <- events "f #k x = stretch k - 1 [x]\nright: f 3 [0] -2\n"
       map (dur . event) ns === [2, 1]
-      map (pitches . event) ns === [[A.Step 0], [A.Step (-2)]]
+      map (pitches . event) ns === [[P.Step 0], [P.Step (-2)]]
       mapM_ rejects
         [ "up2 x = up 1/2 [x]\nright: up2 [0]"           -- transposition must be whole
         , "f #k x = [x]*k\nright: f 3/2 [0]"            -- repeat count must be whole
@@ -570,7 +570,7 @@ scoreGroup = Group "NeoMusic score and views"
         , "f #cents x = pitch cents [x]\nright: f 1 [0]" ]   -- nor be a parameter
       -- A binding may still be named like a signal word that only takes a number.
       redefined <- events "cents #c x = up 1 [x]\nright: cents 50 [0]"
-      map (pitches . event) redefined === [[A.Step 1]])
+      map (pitches . event) redefined === [[P.Step 1]])
   , ("the prelude: ordinary definitions a score can shadow", withTests 1 $ property $ do
       let events src = do
             doc <- evalEither (parseDocument (header ++ src))
@@ -584,13 +584,13 @@ scoreGroup = Group "NeoMusic score and views"
       echoes <- events "right: echo 2 1/2 [0]\n"
       map (vel . event) echoes === [1, 0.5, 1, 0.5]
       os <- events "right: octave [0] twice [7]\n"
-      map (pitches . event) os === [[A.Step 12], [A.Step 7], [A.Step 7]]
+      map (pitches . event) os === [[P.Step 12], [P.Step 7], [P.Step 7]]
       -- A score's own definition wins...
       mine <- events "staccato x = gate 1/4 [x]\nright: staccato [0]\n"
       map (gate . event) mine === [1/4]
       -- ...but prelude definitions keep their own meaning: octave uses the prelude's up.
       lexical <- events "up #n x = x\nright: octave [0] up 5 [0]\n"
-      map (pitches . event) lexical === [[A.Step 12], [A.Step 0]]
+      map (pitches . event) lexical === [[P.Step 12], [P.Step 0]]
       -- A duplicate binding within one file is still an error.
       assert (isLeft (parseDocument (header ++ "a = 1\na = 2\nright: a\n"))))
   , ("tempo cycles: segments repeat; swing is one; source round-trips", withTests 1 $ property $ do

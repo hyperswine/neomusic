@@ -52,7 +52,7 @@ on the path; sheet music needs LilyPond.
 | path | what it is |
 |---|---|
 | `src/NeoMusic/` | the library: `Score`, `Signal`, `Language`, `Audio`, `Recording`, `Midi`, `Numeric`, `Sheet`, and the prelude |
-| `app/neomusic` | the command-line renderer for `.neomusic` files |
+| `app/neomusic`, `app/cli` | the `neomusic` command and its argument parser (a private library, not API) |
 | `pieces/` | personal pieces written against the library directly (`screw-bgm`, `screw-anime`, `terra-bgm`), a separate package not built by default: `cabal build all --project-file=cabal.project.pieces` |
 | `examples/neomusic/` | example scores, SFZ instrument maps for VSCO 2 CE, Salamander and Meta guitars, Big Rusty Drums and a direct electric guitar, and room impulse tooling |
 | `test/` | Hedgehog properties and LilyPond golden files |

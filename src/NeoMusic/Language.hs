@@ -15,7 +15,7 @@ import Data.List (intercalate, nub)
 import qualified Data.Map.Strict as M
 import Data.Ratio ((%), numerator, denominator)
 import qualified NeoMusic.Audio as A
-import qualified NeoMusic.Pitch as A
+import qualified NeoMusic.Pitch as P
 import NeoMusic.Prelude (preludeSource)
 import NeoMusic.Recording (Recording (..), SampleSet (..), findFile, missingRecording, readRecording, readSampleSet)
 import System.FilePath (takeDirectory)
@@ -34,7 +34,7 @@ data Document = Document { performance :: Performance, sheetView :: SheetView, s
 -- | A signal expression, kept exact until it is evaluated. A number is a
 -- constant signal.
 data NumE = NLit Rational | NVar Name | NBin Char NumE NumE | NNeg NumE
-  | NPoints [(NumE, NumE)] | NOsc Wave NumE | NCents NumE | NArrow NumE NumE
+  | NPoints [(NumE, NumE)] | NOsc SignalWave NumE | NCents NumE | NArrow NumE NumE
   | NNoise NumE NumE (Maybe NumE) | NStart NumE
   deriving (Eq, Show)
 data Param = MusicParam Name | NumberParam Name deriving (Eq, Show)
@@ -643,8 +643,8 @@ parseDocumentFrom recordings input = do
       name <- lexeme (many1 (alphaNum <|> oneOf "#-"))
       pure $ do
         midi <- pitchNumber name
-        A.equalTemperament (440 * 2 ** (fromIntegral (midi-69)/12)) edo)
-      <|> (do base <- number; keyword "hz"; r <- number; pure (Right (A.Tuning base r)))
+        P.equalTemperament (440 * 2 ** (fromIntegral (midi-69)/12)) edo)
+      <|> (do base <- number; keyword "hz"; r <- number; pure (Right (P.Tuning base r)))
     -- reverb [hall|none] [room x] [damping x] [width x] [wet x] [predelay x]
     -- or: reverb space "impulse.wav" [wet x] [predelay x], a recorded room
     reverbParser = do
@@ -899,5 +899,5 @@ prettyScore s = do
     pitched e body = if pitchShift e == Const 0 then body else "pitch "++signalText (pitchShift e)++" ["++body++"]"
     gated e body = if gate e == 1 then body else "gate "++rat (gate e)++" ["++body++"]"
     pitch [] = "_"
-    pitch [A.Step x] = show x
-    pitch xs = "("++unwords [show x | A.Step x <- xs]++")"
+    pitch [P.Step x] = show x
+    pitch xs = "("++unwords [show x | P.Step x <- xs]++")"
