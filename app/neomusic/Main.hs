@@ -7,8 +7,8 @@ import qualified Data.Vector.Unboxed as V
 import Control.Concurrent (forkOn, getNumCapabilities, newEmptyMVar, putMVar, readMVar)
 import Control.Exception (evaluate)
 import Data.ByteString.Builder (doubleLE, hPutBuilder)
-import System.IO (IOMode(WriteMode), withBinaryFile)
-import Control.Monad (forM_)
+import System.IO (IOMode(WriteMode), hPutStrLn, stderr, withBinaryFile)
+import Control.Monad (forM_, when)
 import NeoMusic.Language
 import NeoMusic.Midi (midi)
 import NeoMusic.Numeric (NumericView (..), numericHtml, numericPage, plain)
@@ -24,25 +24,52 @@ import Data.Maybe (isJust)
 import Text.Printf (printf)
 import NeoMusic.Cli
 import System.Process (callProcess, readProcessWithExitCode)
-import System.Exit (die, ExitCode(..))
+import System.Exit (die, exitWith, ExitCode(..))
 
 main :: IO ()
 main = do
   args <- getArgs
-  invocation <- either die pure (parseArgs args)
-  case invocation of
-    Audio _ input (Just output) opts -> renderTo opts input output
-    Audio _ input Nothing opts -> playNow opts input
-    Export command input output flags -> run command input output flags
-    SheetStdout input flags -> readDocument input >>= \doc ->
-      orDie (numericPage (plain {showMarks = not (null flags)}) (performance doc) (score doc)) >>= putStr
-    Analyze input opts -> analyzeFile opts input
-    -- Plain check reads no file but the score (not even NEOMUSIC_SAMPLES): loading
-    -- recordings first would let a missing pack hide a score error.
-    Check input -> readFile input >>= orDie . checkDocument >>= summarize
-    CheckAssets input -> do
-      dirs <- sampleDirs
-      checkAssets dirs input >>= orDie >>= summarize
+  case parseArgs args of
+    -- Usage errors exit 2 and runtime failures 1 (via 'die'), so a script can
+    -- tell "I called it wrong" from "the score is wrong" (docs/REFERENCE.md).
+    Left message -> hPutStrLn stderr message >> exitWith (ExitFailure 2)
+    Right Version -> putStrLn versionText
+    Right (Help Nothing) -> putStr usage
+    Right (Help (Just name)) -> putStr (maybe usage id (commandHelp name))
+    Right (Run command) -> runCommand command
+
+runCommand :: Command -> IO ()
+runCommand command = case command of
+  Render input output opts -> renderTo opts input output
+  Play input opts -> playNow opts input
+  ExportMidi input output -> do
+    doc <- readDocument input
+    orDie (midi (performance doc) (score doc)) >>= BL.writeFile output
+  ExportSheet input output opts -> do
+    doc <- readDocument input
+    let reading = plain {showMarks = optMarks opts, flatBars = optFlat opts}
+        perf = performance doc
+        music = score doc
+    case output of
+      Nothing -> orDie (numericPage reading perf music) >>= putStr
+      Just file | takeExtension file == ".html" -> orDie (numericHtml reading perf music) >>= writeFile file
+                | otherwise -> orDie (numericPage reading perf music) >>= writeFile file
+  ExportStaff input output opts -> do
+    doc <- readDocument input
+    let view = (sheetView doc) {numbers = optNumbers opts}
+    text <- orDie (engrave (performance doc) view (score doc))
+    writeFile output text
+    when (optPdf opts) $ do
+      executable <- findExecutable "lilypond"
+      program <- maybe (die "LilyPond source was written; the PDF needs lilypond on PATH (brew install lilypond)") pure executable
+      callProcess program ["--pdf", "-o", dropExtension output, output]
+  Analyze input opts -> analyzeFile opts input
+  -- Plain check reads no file but the score (not even NEOMUSIC_SAMPLES): loading
+  -- recordings first would let a missing pack hide a score error.
+  Check input False -> readFile input >>= orDie . checkDocument >>= summarize
+  Check input True -> do
+    dirs <- sampleDirs
+    checkAssets dirs input >>= orDie >>= summarize
 
 -- | The line @check@ prints, the same for both modes.
 summarize :: (Int, Double) -> IO ()
@@ -116,33 +143,6 @@ onCores force xs = do
 -- finished before it is passed on.
 deep :: [a] -> IO [a]
 deep = mapM evaluate
-run :: String -> FilePath -> FilePath -> [String] -> IO ()
-run command input output flags = do
-  doc <- readDocument input
-  let perf = performance doc
-      music = score doc
-      reading = plain {showMarks = "--marks" `elem` flags}
-  case command of
-    "midi" -> orDie (midi perf music) >>= BL.writeFile output
-    "sheet" -> case takeExtension output of
-      ".txt" -> orDie (numericPage reading perf music) >>= writeFile output
-      ".html" -> orDie (numericHtml reading perf music) >>= writeFile output
-      _ -> die "numeric sheet output must be .txt or .html; use staff for LilyPond/PDF"
-    "hybrid" -> if takeExtension output == ".html"
-      then orDie (numericHtml reading {flatBars = True} perf music) >>= writeFile output
-      else die "hybrid preview output must be .html"
-    "staff" -> do
-      if takeExtension output /= ".ly" then die "staff output must have .ly extension" else pure ()
-      let view = (sheetView doc) {numbers = "--no-numbers" `notElem` flags}
-      text <- orDie (engrave perf view music)
-      writeFile output text
-      if "--pdf" `elem` flags then do
-        executable <- findExecutable "lilypond"
-        program <- maybe (die "LilyPond source was written; PDF requires lilypond on PATH") pure executable
-        callProcess program ["--pdf","-o",dropExtension output,output]
-      else pure ()
-    _ -> die ("unknown command: "++command)
-
 -- Floating-point input preserves overs even with normalization disabled, so
 -- loudness measurement does not silently measure a clipped PCM export.
 -- With --bars, everything is measured over those bars; with --stems, each

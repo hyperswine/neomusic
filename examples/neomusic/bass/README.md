@@ -10,7 +10,7 @@ also carries CC0. The original readme is retained with the downloaded files.
 ```sh
 python3 scripts/fetch-samples.py --samples ../neomusic-samples --only bass --fetch
 export NEOMUSIC_SAMPLES=../neomusic-samples
-cabal run neomusic -- play examples/neomusic/bass-recorded.neomusic
+cabal run -v0 exe:neomusic -- play examples/neomusic/bass-recorded.neomusic
 ```
 
 The release archive is about 302 MiB. `source.json` pins its SHA-256 and

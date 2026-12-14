@@ -38,10 +38,10 @@ pinning an exact compiler. With several GHCs installed, pick one with
 ```bash
 cabal build all
 cabal test
-cabal run neomusic -- check examples/neomusic/twinkle.neomusic
-cabal run neomusic -- play examples/neomusic/twinkle.neomusic    # listen now
-cabal run neomusic -- analyze examples/neomusic/twinkle.neomusic # peaks, gain, active notes, LUFS
-cabal run neomusic -- render examples/neomusic/twinkle.neomusic -o twinkle.flac
+cabal run -v0 exe:neomusic -- check examples/neomusic/twinkle.neomusic
+cabal run -v0 exe:neomusic -- play examples/neomusic/twinkle.neomusic    # listen now
+cabal run -v0 exe:neomusic -- analyze examples/neomusic/twinkle.neomusic # peaks, gain, active notes, LUFS
+cabal run -v0 exe:neomusic -- render examples/neomusic/twinkle.neomusic -o twinkle.flac
 ```
 
 `cabal repl neomusic` loads the library in GHCi. Audio export needs FFmpeg
@@ -68,7 +68,7 @@ rock needs bsdtar or 7z):
 ```sh
 python3 scripts/fetch-samples.py --samples ~/neomusic-samples --fetch   # ~5 GB download
 export NEOMUSIC_SAMPLES=~/neomusic-samples
-cabal run neomusic -- check --assets examples/neomusic/orchestral-recorded.neomusic
+cabal run -v0 exe:neomusic -- check --assets examples/neomusic/orchestral-recorded.neomusic
 ```
 
 `check` alone validates the score and its sound settings without opening any
