@@ -4,7 +4,7 @@
 module NeoMusic.Audio
   ( -- * Voices
     Voice(..), validVoice, validVoiceWith, percussive, expandClassic, voiceTail, reaching
-  , Recording, SampleSet, Room(..)
+  , Room(..)
     -- * Patches
   , Wave(..), Osc(..), Patch(..), validPatch
     -- * Modulation

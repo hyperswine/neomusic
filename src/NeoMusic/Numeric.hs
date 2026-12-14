@@ -11,7 +11,7 @@ import qualified Data.Map.Strict as M
 import Numeric (showFFloat)
 import Data.Ratio (denominator, numerator)
 import NeoMusic.Midi (midiPitch)
-import qualified NeoMusic.Pitch as A
+import qualified NeoMusic.Pitch as P
 import NeoMusic.Score
 
 -- | What the reading view shows beyond steps and durations. The default,
@@ -177,19 +177,19 @@ legend perf score = do
   let used = nub (map instrument es)
       tuningOf name = tuning (instruments perf M.! name)
       describe t =
-        let divisions = 1 / logBase 2 (A.ratio t) :: Double
+        let divisions = 1 / logBase 2 (P.ratio t) :: Double
             edo = abs (divisions - fromInteger (round divisions)) < 1e-9
-         in (if edo then show (round divisions :: Integer) ++ "-EDO" else "ratio " ++ show (A.ratio t) ++ " per step")
+         in (if edo then show (round divisions :: Integer) ++ "-EDO" else "ratio " ++ show (P.ratio t) ++ " per step")
               ++ ", 0 = "
-              ++ either (const (hzText (A.f0 t))) pitchName (midiPitch t (A.Step 0))
+              ++ either (const (hzText (P.f0 t))) pitchName (midiPitch t (P.Step 0))
       -- Instruments are grouped by their tuning, so both hands of a piano share a line.
       groups = nub (map tuningOf used)
       group t = do
         let names = [name | name <- used, tuningOf name == t]
-            steps = nub (sort [x | e <- es, instrument e `elem` names, A.Step x <- pitches (event e)])
-        keys <- case midiPitch t (A.Step 0) of
+            steps = nub (sort [x | e <- es, instrument e `elem` names, P.Step x <- pitches (event e)])
+        keys <- case midiPitch t (P.Step 0) of
           Left _ -> Right Nothing
-          Right _ -> Just <$> mapM (\x -> (,) x <$> midiPitch t (A.Step x)) steps
+          Right _ -> Just <$> mapM (\x -> (,) x <$> midiPitch t (P.Step x)) steps
         pure (names, describe t, keys)
       present = concatMap (eventMarks . event) es
       marks = [m | (m, _) <- markMeanings, m `elem` present]
@@ -237,8 +237,8 @@ rationalText value =
 pitchText :: Event -> String
 pitchText e = case pitches e of
   [] -> "_"
-  [A.Step x] -> show x
-  xs -> "(" ++ unwords [show x | A.Step x <- xs] ++ ")"
+  [P.Step x] -> show x
+  xs -> "(" ++ unwords [show x | P.Step x <- xs] ++ ")"
 
 eventText :: Event -> String
 eventText e = pitchText e ++ centsText e ++ (if dur e == 1 then "" else ":" ++ rationalText (dur e)) ++ concat (eventMarks e)

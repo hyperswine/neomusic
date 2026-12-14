@@ -8,7 +8,7 @@ import qualified Data.Map.Strict as M
 import Data.Ratio (denominator, numerator)
 import NeoMusic.Language (SheetView (..), Staff (..))
 import NeoMusic.Midi (midiPitch)
-import qualified NeoMusic.Pitch as A
+import qualified NeoMusic.Pitch as P
 import NeoMusic.Score hiding (chord)
 
 -- | Shared pre-engraving representation: staff, onset, written duration, MIDI
@@ -32,7 +32,7 @@ sheetEvents perf view score = do
           pure [drum | not (null (pitches (event e)))]
         Pitched -> do
           -- Validate the tuning even for an all-rest instrument.
-          _ <- midiPitch (tuning i) (A.Step 0)
+          _ <- midiPitch (tuning i) (P.Step 0)
           ks <- mapM (midiPitch (tuning i)) (pitches (event e))
           unless (all (\p -> p >= 21 && p <= 108) ks) (Left "pitch outside piano range A0..C8")
           pure ks
@@ -72,7 +72,7 @@ engrave perf view score = do
         | otherwise = "s4*" ++ show (numerator d) ++ (if denominator d == 1 then "" else "/" ++ show (denominator d)) ++ " "
       -- With numbers on, say what they mean once, above the music.
       zeros = nub [ (name, z) | e <- flattened, let name = instrument e, M.member name (staves view)
-                  , Just i <- [M.lookup name (instruments perf)], pitchIdentity i == Pitched, Right z <- [midiPitch (tuning i) (A.Step 0)] ]
+                  , Just i <- [M.lookup name (instruments perf)], pitchIdentity i == Pitched, Right z <- [midiPitch (tuning i) (P.Step 0)] ]
       zeroText = case nub (map snd zeros) of
         [z] -> "0 = " ++ keyName' z
         _ -> intercalate ", " [name ++ " 0 = " ++ keyName' z | (name, z) <- zeros]
@@ -186,7 +186,7 @@ engrave perf view score = do
                 Returning -> "\\espressivo"
                 _ -> "" ]
           -- The numeric notation under each note: its steps, highest on top.
-          stepsBelow = case reverse (sort [x | A.Step x <- pitches ev]) of
+          stepsBelow = case reverse (sort [x | P.Step x <- pitches ev]) of
             _ | not (numbers view) -> ""
             [x] -> "_\\markup \\small \"" ++ show x ++ "\""
             xs -> "_\\markup \\small \\override #'(baseline-skip . 1.7) \\center-column { " ++ unwords ["\"" ++ show x ++ "\"" | x <- xs] ++ " }"

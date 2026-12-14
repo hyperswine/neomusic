@@ -82,7 +82,7 @@ analysisGroup = Group "mix analysis"
       V.all (== 0) (V.take 300 rr) === True
       (V.maximum (V.map abs (V.take 300 ll)) > 0) === True
       -- Three windows: every window has every part, and the notes are those that start in it.
-      (a, _, _) <- evalEither (analyzeWith [(0, 2400), (2400, 4800), (4800, maxBound)] wet timeline)
+      (a, _, _) <- evalEither (analyzeWindows [(0, 2400), (2400, 4800), (4800, maxBound)] wet timeline)
       map windowFrom (windows a) === [0, 2400, 4800]
       map windowTo (windows a) === [2400, 4800, V.length l]
       map (map levelPart . windowParts) (windows a) === replicate 3 ["left", "right"]
