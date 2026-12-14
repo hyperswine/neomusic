@@ -346,10 +346,11 @@ readNote k s = case s of
   _ | all (\ch -> isDigit ch || ch == '-') s, not (null s) -> Right (read s)
   _ -> Left (k ++ ": not a note: " ++ s)
 
--- | The error for a recording that is not next to the document or under
--- NEOMUSIC_SAMPLES, naming the script that fetches the example libraries.
+-- | The error for a recording that is not next to the document or in a sample
+-- directory, naming the command that fetches the example libraries.
 missingRecording :: FilePath -> String
 missingRecording p = "recording not found: " ++ p
-  ++ " (searched next to the document and in NEOMUSIC_SAMPLES). The example libraries"
-  ++ " (VSCO 2 CE, rooms, Salamander, Meta guitars) are fetched and checksummed by:"
-  ++ " python3 scripts/fetch-samples.py --samples DIR --fetch, then export NEOMUSIC_SAMPLES=DIR"
+  ++ " (searched next to the document and in the sample directories: NEOMUSIC_SAMPLES, or else"
+  ++ " the directory 'neomusic samples path' prints). The example libraries"
+  ++ " (VSCO 2 CE, rooms, Salamander, Meta guitars, drums, bass) are fetched and checksummed by:"
+  ++ " neomusic samples fetch"

@@ -9,6 +9,7 @@ import qualified CliTests
 import qualified GoldenTests
 import qualified NeoMusicScoreTests
 import qualified NeoMusicTests
+import qualified SamplesTests
 
 main :: IO ()
 main = do
@@ -18,4 +19,5 @@ main = do
   cliResult <- checkParallel CliTests.cliGroup
   goldenResult <- checkParallel GoldenTests.goldenGroup
   checkResult <- checkParallel CheckTests.checkGroup
-  unless (analysisResult && neoMusicResult && scoreResult && cliResult && goldenResult && checkResult) exitFailure
+  samplesResult <- checkParallel SamplesTests.samplesGroup
+  unless (analysisResult && neoMusicResult && scoreResult && cliResult && goldenResult && checkResult && samplesResult) exitFailure

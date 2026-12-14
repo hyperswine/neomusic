@@ -14,15 +14,16 @@ import NeoMusic.Midi (midi)
 import NeoMusic.Numeric (NumericView (..), numericHtml, numericPage, plain)
 import NeoMusic.Sheet (engrave)
 import qualified NeoMusic.Score as S
-import System.Environment (getArgs, lookupEnv)
+import System.Environment (getArgs)
 import System.Directory (createDirectoryIfMissing, findExecutable)
-import System.FilePath (dropExtension, searchPathSeparator, takeExtension, (<.>), (</>))
+import System.FilePath (dropExtension, takeExtension, (<.>), (</>))
 import System.Info (os)
 import System.IO.Temp (withSystemTempDirectory)
 import Data.List (intercalate, isInfixOf, isPrefixOf)
 import Data.Maybe (isJust)
 import Text.Printf (printf)
 import NeoMusic.Cli
+import NeoMusic.Samples (runSamples, samplesSearchPath)
 import System.Process (callProcess, readProcessWithExitCode)
 import System.Exit (die, exitWith, ExitCode(..))
 
@@ -64,6 +65,7 @@ runCommand command = case command of
       program <- maybe (die "LilyPond source was written; the PDF needs lilypond on PATH (brew install lilypond)") pure executable
       callProcess program ["--pdf", "-o", dropExtension output, output]
   Analyze input opts -> analyzeFile opts input
+  Samples sub -> runSamples sub
   -- Plain check reads no file but the score (not even NEOMUSIC_SAMPLES): loading
   -- recordings first would let a missing pack hide a score error.
   Check input False -> readFile input >>= orDie . checkDocument >>= summarize
@@ -115,13 +117,11 @@ readDocument path = do
   dirs <- sampleDirs
   loadDocument dirs path >>= orDie
 
--- | The directories in NEOMUSIC_SAMPLES, searched for recordings.
+-- | The directories searched for recordings: NEOMUSIC_SAMPLES, or the
+-- default that `neomusic samples fetch` fills ("NeoMusic.Samples").
 sampleDirs :: IO [FilePath]
-sampleDirs = maybe [] (splitOn searchPathSeparator) <$> lookupEnv "NEOMUSIC_SAMPLES"
-  where
-    splitOn c xs = case break (== c) xs of
-      (a, []) -> [a | not (null a)]
-      (a, _ : rest) -> [a | not (null a)] ++ splitOn c rest
+sampleDirs = samplesSearchPath
+
 orDie :: Either String a -> IO a
 orDie = either die pure
 

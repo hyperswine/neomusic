@@ -95,6 +95,7 @@ library cli
   hs-source-dirs: app/cli
   exposed-modules:
         NeoMusic.Cli
+      , NeoMusic.Samples
   -- Paths_neomusic gives --version the package version, so the two can't drift.
   other-modules:
         Paths_neomusic
@@ -122,5 +123,6 @@ test-suite neomusic-test
     , GoldenTests
     , NeoMusicScoreTests
     , NeoMusicTests
+    , SamplesTests
   build-depends: neomusic, neomusic:cli, hedgehog
   ghc-options: -threaded -rtsopts -with-rtsopts=-N

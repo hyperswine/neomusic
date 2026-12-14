@@ -72,12 +72,15 @@ jobs:
           want="$(awk '/^version:/ { print $2 }' neomusic.cabal)"
           test "$(nm --version)" = "neomusic $want"
           nm --help | grep -q 'usage: neomusic'
-          for c in check play render export analyze; do nm "$c" --help | grep -q "neomusic $c"; done
+          for c in check play render export analyze samples; do nm "$c" --help | grep -q "neomusic $c"; done
           set +e
           nm --no-such-flag 2>/dev/null; test $? -eq 2 || exit 1
           nm check examples/neomusic/twinkle.neomusic --no-such-flag 2>/dev/null; test $? -eq 2 || exit 1
           nm check does-not-exist.neomusic 2>/dev/null; test $? -eq 1 || exit 1
           exit 0
+
+      - name: samples path/fetch/clean against a mocked two-file library
+        run: sh scripts/test-samples-cli.sh "$(cabal list-bin exe:neomusic)"
 
       - name: Check examples (no external samples needed)
         run: |

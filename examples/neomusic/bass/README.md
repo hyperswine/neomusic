@@ -8,8 +8,7 @@ predates that change. The [upstream repository](https://github.com/sfzinstrument
 also carries CC0. The original readme is retained with the downloaded files.
 
 ```sh
-python3 scripts/fetch-samples.py --samples ../neomusic-samples --only bass --fetch
-export NEOMUSIC_SAMPLES=../neomusic-samples
+neomusic samples fetch --only bass        # or: python3 scripts/fetch-samples.py --samples DIR --only bass --fetch
 cabal run -v0 exe:neomusic -- play examples/neomusic/bass-recorded.neomusic
 ```
 
