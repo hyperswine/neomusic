@@ -1,0 +1,56 @@
+name: Feature or change proposal
+description: Propose a new feature, or a change to the language, CLI or Haskell API
+labels: ["proposal", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Since 1.0, every change starts as an issue (see CONTRIBUTING.md). Score meaning, the
+        command line and the public Haskell modules are frozen for 1.x
+        (docs/2026-12-14-V1-RELEASE-CRITERIA.md), so a proposal that would break them is a 2.0 proposal.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What you're trying to do, and what gets in the way today. A score helps.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should change: syntax, command, option or function, with an example
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - score language
+        - sound / renderer
+        - command line
+        - Haskell API
+        - samples
+        - views (MIDI, sheet, staff)
+        - docs
+        - packaging / Homebrew
+    validations:
+      required: true
+  - type: dropdown
+    id: compat
+    attributes:
+      label: Compatibility
+      options:
+        - Additive (existing scores and commands keep their meaning)
+        - Changes how existing scores sound (renderer improvement)
+        - Breaking (needs 2.0)
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Including doing it with what already exists (a prelude-style definition, an instrument)
