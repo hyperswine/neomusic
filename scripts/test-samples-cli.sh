@@ -11,7 +11,9 @@
 set -eu
 bin=$1
 root=$(cd "$(dirname "$0")/.." && pwd)
-work=$(mktemp -d "${TMPDIR:-/tmp}/neomusic-samples-e2e.XXXXXX")
+# pwd -P: macOS's TMPDIR ends in '/', so mktemp returns '.../T//neomusic-...',
+# while neomusic prints a normalised path; compare against the canonical one.
+work=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/neomusic-samples-e2e.XXXXXX")" && pwd -P)
 trap 'rm -rf "$work"' EXIT
 
 pkg=$work/pkg
