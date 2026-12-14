@@ -34,6 +34,14 @@ for 1.x: 1.x adds and fixes, and only 2.0 may break them.
     error), 2 usage error. 0.x used 1 for usage errors too, and `--help` exited 1.
   - Output extensions are checked before rendering (`render` must name one of
     `.wav .mp3 .flac .ogg .opus .m4a`), so a typo fails at once.
+- **New: `neomusic samples fetch|path|clean`.** The recorded libraries now have
+  a default home, `$XDG_DATA_HOME/neomusic/samples` (else
+  `~/.local/share/neomusic/samples`, on macOS too), searched when
+  `NEOMUSIC_SAMPLES` is unset. `NEOMUSIC_SAMPLES` still overrides it. `fetch`
+  wraps `scripts/fetch-samples.py` (Python 3), `clean` removes only a directory
+  `fetch` made. Migrate: nothing is required; to move an existing pack, either
+  keep `NEOMUSIC_SAMPLES` or move the directory to `neomusic samples path` and
+  run `neomusic samples fetch --offline` once to mark it.
 - **Haskell API: one name per meaning.**
   - `NeoMusic.Signal.Wave` is renamed `SignalWave` (constructors `Sine` and
     `Square` unchanged). `NeoMusic.Audio.Wave` keeps its name. Migrate: replace

@@ -1,6 +1,6 @@
 ---
 name: neomusic
-description: Use when writing, editing, checking, rendering or mixing `.neomusic` scores, running the `neomusic` command (check, render, play, export midi|sheet|staff, analyze), defining NeoMusic sounds or SFZ-sampled instruments, or changing the NeoMusic Haskell library, prelude, tests or language server. Do NOT use for LilyPond, ABC, MusicXML, Sonic Pi, TidalCycles, Strudel or other notations, for DAW projects, or for general MIDI or audio processing with no `.neomusic` file involved.
+description: Use when writing, editing, checking, rendering or mixing `.neomusic` scores, running the `neomusic` command (check, render, play, export midi|sheet|staff, analyze, samples fetch|path|clean), defining NeoMusic sounds or SFZ-sampled instruments, or changing the NeoMusic Haskell library, prelude, tests or language server. Do NOT use for LilyPond, ABC, MusicXML, Sonic Pi, TidalCycles, Strudel or other notations, for DAW projects, or for general MIDI or audio processing with no `.neomusic` file involved.
 ---
 
 # NeoMusic
@@ -151,7 +151,7 @@ open: [0:1/2 _:7/2]*2
 
 Verified: `22 notes, 5.0 seconds`, and renders to FLAC. Drums (one-shot regions) need
 no envelope; other sampled sounds stop at note-off unless `gain` has a release.
-Samples are fetched by `scripts/fetch-samples.py --samples DIR [--only bass] [--fetch]`
+Samples are fetched by `neomusic samples fetch [--only bass]` into `neomusic samples path` (searched by default when `NEOMUSIC_SAMPLES` is unset), or directly by `scripts/fetch-samples.py --samples DIR [--only bass] [--fetch]`
 (about 5 GB for all; the download itself was not run here). Treat an existing
 library as read-only.
 
@@ -201,7 +201,7 @@ Renders are deterministic (seeded noise and dither), so you can compare files.
 | `a repeat count must be a whole number` / `a duration factor must be positive` | bad number |
 | `a note's strength must be within 0..1` / `a level cannot go below 0` | `vel 2`, negative level |
 | `global tuning must precede instrument declarations` | move `tuning` up |
-| `recording not found:` | `NEOMUSIC_SAMPLES` (see above) |
+| `recording not found:` | `neomusic samples fetch`, or `NEOMUSIC_SAMPLES` (see above) |
 | `view requires 12-EDO tuning` / `unpitched instruments need an explicit MIDI percussion mapping` | MIDI or staff limits: use `pitch KEY` |
 | `sheet supports durations on a 32nd-note grid` | staff has no tuplets; MIDI and audio accept them |
 
