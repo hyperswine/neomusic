@@ -4,6 +4,7 @@
   "description": "Language Server Protocol extension for NeoMusic (.neomusic) scores: semantic highlighting, go-to-definition, hover docs, symbol outline, and live error diagnostics.",
   "version": "0.1.0",
   "publisher": "hyperswine",
+  "icon": "media/neomusic.png",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -35,7 +36,11 @@
         "extensions": [
           ".neomusic"
         ],
-        "configuration": "./language-configuration.json"
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./media/neomusic-file-light.svg",
+          "dark": "./media/neomusic-file-dark.svg"
+        }
       }
     ],
     "grammars": [
