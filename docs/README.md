@@ -60,3 +60,4 @@ Pages written before 2026-10-21 came from HaskPlayground, where they moved into 
 | 2026-11-27 | [SMT-SUITE](2026-11-27-SMT-SUITE.md) | SMT-inspired suite (`Ritual` and `Night Walk`) plus `releases`, `choke`/`mono strings`, `--loop`, and per-part `analyze` |
 | 2026-12-01 | [RELEASE-1.0](2026-12-01-RELEASE-1.0.md) | proposed compatibility, installation and musical acceptance decisions, M1 trial findings and candidate rehearsal |
 | 2026-12-14 | [V1-RELEASE-CRITERIA](2026-12-14-V1-RELEASE-CRITERIA.md) | what 1.0 freezes (scores, CLI, ten public modules), the exit criteria, and that changes after 1.0 start as GitHub issues |
+| 2026-12-15 | [SCORE-LANGUAGE-NAMING-REVIEW](2026-12-15-SCORE-LANGUAGE-NAMING-REVIEW.md) | review of current score terms and more direct naming options |
