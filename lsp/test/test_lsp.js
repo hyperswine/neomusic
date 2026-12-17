@@ -9,10 +9,23 @@ const { analyzeDocument, findRefAt, TOKEN_TYPES } = require('../server/analyzer'
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const EXAMPLES = path.join(REPO_ROOT, 'examples', 'neomusic');
+// The room impulse sigil-boss names is part of the downloaded sample
+// libraries, not the repository. Stand in an empty placeholder at the same
+// relative path so "Asset not found" warnings do not depend on whether the
+// libraries happen to be installed (they are not on CI runners). The
+// analyzer only checks that the file exists, and the placeholder lives in a
+// temp dir, so a missing asset in the score itself is still reported.
+const os = require('os');
+const FIXTURE_SAMPLES = fs.mkdtempSync(path.join(os.tmpdir(), 'neomusic-lsp-samples-'));
+fs.mkdirSync(path.join(FIXTURE_SAMPLES, 'rooms', 'jack-lyons'), { recursive: true });
+fs.writeFileSync(path.join(FIXTURE_SAMPLES, 'rooms', 'jack-lyons', 'jack-lyons-lp2-stereo.wav'), '');
+process.on('exit', () => fs.rmSync(FIXTURE_SAMPLES, { recursive: true, force: true }));
+
 const SAMPLES_DIRS = [
   process.env.NEOMUSIC_SAMPLES || '',
   '/Users/jasonqin/Documents/GitHub/neomusic-samples',
   EXAMPLES,
+  FIXTURE_SAMPLES,
 ].filter((d) => d && fs.existsSync(d));
 
 function testRealScoresZeroErrors() {
