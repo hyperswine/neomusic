@@ -260,8 +260,12 @@ EXIT_PROBES = [
 
 
 def binary():
-    subprocess.run(cabal_cmd("build", "-j2", "exe:neomusic"), cwd=ROOT, check=True,
-                   stdout=subprocess.DEVNULL)
+    p = subprocess.run(cabal_cmd("build", "-j2", "exe:neomusic"), cwd=ROOT,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if p.returncode != 0:
+        # A tree that does not build cannot be released; show why instead of a traceback.
+        sys.stderr.write(p.stderr)
+        raise SystemExit("release: building neomusic failed")
     p = subprocess.run(cabal_cmd("list-bin", "exe:neomusic"), cwd=ROOT, check=True,
                        text=True, capture_output=True)
     return p.stdout.strip().splitlines()[-1]
