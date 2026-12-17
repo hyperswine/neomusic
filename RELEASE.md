@@ -1,0 +1,92 @@
+# Releasing NeoMusic
+
+## Decide what changed
+
+Start with the [issue and contribution process](CONTRIBUTING.md). Give a
+before-and-after example for any change to the language, CLI or public
+Haskell API. Check the [reference](docs/REFERENCE.md) to distinguish a fix
+that restores promised behaviour from a change to that promise.
+
+NeoMusic uses [PVP](https://pvp.haskell.org/) versions `A.B.C.D`. Choose the
+largest bump required by **all changes since the last release**.
+
+| Change since `1.0.0.0` | Version | Example |
+|---|---|---|
+| Documentation or help wording only | No bump required | Explain which analysis metrics cover the full render. |
+| Compatible fix or renderer improvement | Patch `1.0.0.1` | Refuse to claim an unrelated sample directory or reject a truncated WAV. |
+| Compatible addition | Minor `1.0.1.0` | Export a new Haskell function or add an optional CLI flag. |
+| Breaking change | Major `2.0.0.0` | Remove an export, change a CLI default or redefine how an existing score is timed. |
+
+The first two fields together form the major version. Under the
+[1.x compatibility policy](docs/2026-12-14-V1-RELEASE-CRITERIA.md), defer
+breaking proposals to 2.0. A bug label alone doesn't establish compatibility.
+For example, rejecting corrupt WAV data restores the asset check's contract.
+Rejecting a previously supported complete PCM24 sample would break it.
+
+## Check the candidate
+
+Run from the repository root with the [build tools](README.md#build-and-run)
+installed. Use a checkout with the previous release in its history.
+
+```sh
+git fetch --tags origin
+cabal build all
+cabal test
+sh scripts/test-samples-cli.sh "$(cabal list-bin exe:neomusic)"
+scripts/release check
+```
+
+The check compares the current tree with the highest four-part release tag
+reachable from HEAD. If a shallow checkout hides the previous release, use
+its known snapshot explicitly, for example
+`scripts/release check --baseline v1.0.0.0` when preparing the next release
+after 1.0.0.0.
+
+Review every reported difference. The [snapshot](release/api/README.md)
+covers public Haskell exports, CLI usage, defaults, selected exit codes and
+score views. Additions require at least a minor bump. Removed or changed
+entries require a major bump. Investigate unintended changes before
+increasing the version.
+
+A clean comparison still leaves score semantics and rendered audio to
+review. Test the affected scores, add regression coverage for fixes and
+describe audible changes in the [changelog](CHANGELOG.md). When the
+reference changes, run `python3 site/build.py --out _site` with Pandoc
+installed and check `_site/reference.html`.
+
+## Prepare the release commit
+
+1. Set the new four-part version in [neomusic.cabal](neomusic.cabal).
+   The CLI reads it from Cabal. The extension uses a three-part version in
+   [lsp/package.json](lsp/package.json). Its first number must match the
+   tool's first number.
+2. Finalize the changelog and reference. Run `scripts/release check` against
+   the previous release before creating any tag.
+3. Run `scripts/release snapshot`. Review and commit the generated
+   `release/api/vA.B.C.D/api.json` with the release changes, even for a
+   patch. Each snapshot includes its own version. Preserve earlier snapshots.
+4. Merge to `main` and verify the release commit passes CI. If the candidate
+   changes, regenerate the snapshot and review the diff before tagging.
+
+## Publish
+
+From a clean checkout of the verified release commit on `main`, derive the
+tag from the package version. Confirm the snapshot is committed and run
+the comparison before creating the local tag.
+
+```sh
+tag="v$(awk '/^version:/ {print $2; exit}' neomusic.cabal)"
+git cat-file -e "HEAD:release/api/$tag/api.json" &&
+  scripts/release check &&
+  git tag -a "$tag" -m "NeoMusic $tag" &&
+  git push origin "refs/tags/$tag"
+```
+
+Pushing the tag triggers the [release workflow](.github/workflows/release.yml).
+It builds and smoke-tests the archives, packages the VS Code extension and
+checks the tagged snapshot and VSIX before publishing. A manual candidate
+run can validate the archives ahead of publication.
+
+Verify the GitHub release includes each archive, its SHA-256 checksum and
+the extension VSIX. Use the published checksums for the
+[Homebrew formula](https://github.com/hyperswine/homebrew-tap).

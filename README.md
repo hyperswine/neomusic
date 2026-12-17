@@ -75,6 +75,22 @@ cabal run -v0 exe:neomusic -- render examples/neomusic/twinkle.neomusic -o twink
 `cabal repl neomusic` loads the library in GHCi. Audio export needs FFmpeg
 on the path; sheet music needs LilyPond.
 
+## Versioning and releases
+
+When proposing a change, describe its effect on existing scores, CLI scripts
+and Haskell callers in the [issue](CONTRIBUTING.md). NeoMusic uses four-part
+[PVP](https://pvp.haskell.org/) versions. Starting from `1.0.0.0`:
+
+| Change | Next release |
+|---|---|
+| Fix a bug while preserving the documented contract | Patch · `1.0.0.1` |
+| Add a compatible command, option or public function | Minor · `1.0.1.0` |
+| Change score meaning or break existing scripts or Haskell callers | Major · `2.0.0.0` |
+
+Documentation alone needs no version bump. Run `scripts/release check` before
+merging. Before tagging, follow the [release checklist](RELEASE.md) and commit
+the new version's API snapshot.
+
 ## Layout
 
 | path | what it is |
