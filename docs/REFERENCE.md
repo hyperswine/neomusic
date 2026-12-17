@@ -89,8 +89,11 @@ naming them if none is found. It never writes a file. *Why:* in 0.x
 format: `.wav` (written natively), `.flac`, `.mp3`, `.ogg`, `.opus`, `.m4a`
 (encoded by ffmpeg, which must be on PATH; Opus is resampled to 48 kHz by
 ffmpeg). An unsupported extension is a usage error before anything renders.
-Renders are deterministic: 16-bit output gets seeded TPDF dither, so the same
-score gives byte-identical files.
+Use native WAV for byte-for-byte regression tests. With the same score,
+assets and settings, native WAV files are byte-identical. PCM generation
+is deterministic, including seeded TPDF dither for 16-bit output. FFmpeg containers such as Ogg can differ in bytes even when
+the decoded audio matches. For encoded formats, record the encoder version
+and settings and compare decoded audio with an appropriate tolerance.
 
 | Audio option | Meaning | Why |
 |---|---|---|
