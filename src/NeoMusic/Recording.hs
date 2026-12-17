@@ -137,9 +137,12 @@ scan handle = do
           body <- BS.hGet handle (fromIntegral (min len 40))
           hSeek handle AbsoluteSeek next
           chunks size (Just body) dat loop
-        else if cid == str "data" then do
-          hSeek handle AbsoluteSeek (min size next)
-          chunks size fmt (Just (here + 8, fromIntegral (min len (size - here - 8)))) loop
+        else if cid == str "data" then
+          -- The last chunk may omit its alignment byte, never its payload.
+          if here + 8 + len > size then pure (Left "truncated WAV data chunk")
+          else do
+            hSeek handle AbsoluteSeek (min size next)
+            chunks size fmt (Just (here + 8, fromIntegral len)) loop
         else if cid == str "smpl" then do
           body <- BS.hGet handle (fromIntegral (min len 60))
           hSeek handle AbsoluteSeek next
@@ -164,6 +167,7 @@ scan handle = do
         unless ((format == 1 && bits `elem` [16, 24, 32]) || (format == 3 && bits `elem` [32, 64]))
           (Left ("unsupported sample format " ++ show format ++ " at " ++ show bits ++ " bits"))
         unless (channels >= 1 && rate > 0) (Left "invalid channel count or rate")
+        unless (len `mod` (channels * (bits `div` 8)) == 0) (Left "incomplete WAV sample frame")
         Right (Header format channels rate bits offset len loop)
     str = BS.pack . map (fromIntegral . fromEnum)
 

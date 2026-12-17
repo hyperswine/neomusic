@@ -3,6 +3,7 @@
 module CheckTests (checkGroup) where
 
 import Control.Monad (forM_)
+import qualified Data.ByteString as BS
 import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import Hedgehog
@@ -52,7 +53,24 @@ replaceLine from to = unlines . map (\l -> if l == from then to else l) . lines
 
 checkGroup :: Group
 checkGroup = Group "asset-free check"
-  [ ("bundled scores: same summary as the old check", withTests 1 $ property $ do
+  [ ("WAV data must fit and contain whole frames, even without final padding", withTests 1 $ property $ do
+      let checkWav bits change = evalIO $ assetsIn (\dir -> do
+            tinyPack dir
+            let path = dir </> "a.wav"
+            A.pcmWavBits bits path 16000 [VU.singleton 0.25]
+            bytes <- BS.readFile path
+            BS.writeFile path (change bytes)) recorded
+      valid <- checkWav 16 id
+      valid === checkDocument recorded
+      -- A 44-byte PCM header and one complete 3-byte sample.
+      odd24 <- checkWav 24 (BS.take 47)
+      odd24 === valid
+      truncated <- checkWav 16 BS.init
+      -- Declare only one byte in the data chunk, leaving the second as padding.
+      partial <- checkWav 16 (\b -> BS.take 40 b <> BS.singleton 1 <> BS.drop 41 b)
+      forM_ [truncated, partial] $ \result ->
+        assert (either (isInfixOf "a.wav") (const False) result))
+  , ("bundled scores: same summary as the old check", withTests 1 $ property $ do
       forM_ ["twinkle", "composition", "ties", "voices", "tempo"] $ \name -> do
         input <- evalIO (readFile ("examples/neomusic/" ++ name ++ ".neomusic"))
         old <- evalEither (parseDocument input >>= renderedSummary)

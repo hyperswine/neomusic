@@ -73,7 +73,8 @@ missing sample pack, and check must work on a fresh install
 
 `--assets` then reads every SFZ map, WAV header and room impulse the score
 declares and fails on the first missing or invalid one. Use it to verify a
-sample pack. Neither mode decodes audio or checks render-time region coverage.
+sample pack. A WAV data chunk must fit in the file and contain whole sample
+frames. A final alignment byte may be absent. Neither mode decodes audio or checks render-time region coverage.
 
 ### play
 
