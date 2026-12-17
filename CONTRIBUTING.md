@@ -39,7 +39,16 @@ proposals are welcome as 2.0 issues.
 cabal build all
 cabal test                                         # Hedgehog properties
 sh scripts/test-samples-cli.sh "$(cabal list-bin exe:neomusic)"   # samples, mocked
+scripts/release check                              # release gate, also run by CI
 ```
+
+`scripts/release check` fails when the VS Code extension's major version
+(`lsp/package.json`) differs from the tool's (`neomusic.cabal`), or when the
+public API changed since the last release without the bump it needs: additions
+need at least a minor bump, removals and changes a major bump. It compares
+against the snapshot in `release/api/<tag>/`; [release/api/README.md](release/api/README.md)
+says what is recorded. When you tag a new release, record its snapshot with
+`scripts/release snapshot` and commit it.
 
 CI runs on ubuntu-latest and macos-15 with GHC 9.8.4. The asset-free examples are
 checked without sample libraries; scores that use recordings need
@@ -69,6 +78,7 @@ repository settings:
 ## Releases
 
 Maintainers tag `vX.Y.Z.W` on main. `.github/workflows/release.yml` builds, tests and
-publishes the archives, and the Homebrew formula in
+publishes the archives and the VS Code extension (`neomusic-lsp-<version>.vsix`),
+and the Homebrew formula in
 [hyperswine/homebrew-tap](https://github.com/hyperswine/homebrew-tap) is updated from
 the published checksums.

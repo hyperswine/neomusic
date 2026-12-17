@@ -34,9 +34,14 @@ the public Haskell modules.**
   [PVP](https://pvp.haskell.org/). 1.x may add exports, constructors only
   where a type is documented as open, and modules. It may not remove, rename or
   change the type of an export.
-- **Not covered:** the private `cli` library, `pieces/`, the VS Code extension
-  in `lsp/` (versioned separately, 0.1.0), the dated docs, and the example
-  scores' *sound*. Their musical meaning is covered like any score.
+- **Not covered:** the private `cli` library, `pieces/`, the internals of the
+  VS Code extension in `lsp/`, the dated docs, and the example scores'
+  *sound*. Their musical meaning is covered like any score.
+- **VS Code extension** (changed 17 December 2026; it was "versioned
+  separately, 0.1.0"): its major version matches the tool's major version, so
+  it is 1.0.0 for 1.0.0.0 (VS Code versions have three parts), and it is
+  released with the tool as `neomusic-lsp-<version>.vsix` on the GitHub
+  release. `scripts/release check`, run by CI, enforces both.
 
 So:
 
@@ -110,7 +115,7 @@ set.
 | `ubuntu-24.04-arm` in PR CI (release.yml already builds it) | cost only |
 | `samples list` (what is installed, per library) | additive |
 | A Haskell port of the sample fetchers | see REFERENCE §2 samples; Python is only needed for `fetch` |
-| Packaging the VS Code extension | separate artefact, separately versioned |
+| Packaging the VS Code extension | done from the next release: attached to the GitHub release as `neomusic-lsp-<version>.vsix`, major version matching the tool (changed 17 December 2026; was "separate artefact, separately versioned") |
 | Language additions from the review backlog: tuplets, MusicXML, dynamic marks on the staff, non-equal tuning functions | additive views and syntax |
 
 ## 6. Decisions

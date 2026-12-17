@@ -19,6 +19,10 @@ jobs:
         ghc: ['9.8.4']
     steps:
       - uses: actions/checkout@v4
+        with:
+          # release check compares against the API snapshot of the last
+          # release tag, so the tags have to be present.
+          fetch-depth: 0
 
       - name: Install ffmpeg (Linux)
         if: runner.os == 'Linux'
@@ -94,3 +98,11 @@ jobs:
         run: |
           cabal run -v0 exe:neomusic -- render examples/neomusic/twinkle.neomusic -o twinkle.flac
           ffprobe -v error -show_entries stream=sample_rate,channels -of default=nw=1 twinkle.flac
+
+      # The release gate: extension major matches the tool, and the public
+      # API changed since the last release only with the matching bump.
+      - name: Release check
+        run: scripts/release check
+
+      - name: VS Code extension tests
+        run: node lsp/test/test_lsp.js

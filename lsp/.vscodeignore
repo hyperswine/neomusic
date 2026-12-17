@@ -1,0 +1,5 @@
+# Development files that users of the packaged extension do not need.
+.gitignore
+.vscodeignore
+test/**
+*.vsix
