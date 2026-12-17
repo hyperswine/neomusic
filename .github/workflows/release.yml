@@ -134,6 +134,17 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22.13.0"
+      # The stdio test asserts a diagnostic that comes from running
+      # "neomusic check", so this job needs the CLI built, as the GHC CI
+      # jobs have it. Without it the server silently skips CLI diagnostics.
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2
+        with:
+          ghc-version: "9.8.4"
+          cabal-version: "3.16.1.0"
+      - run: cabal update
+        working-directory: .
+      - run: cabal build -j2 exe:neomusic
+        working-directory: .
       - run: node test/test_lsp.js
       # The extension is zero-dependency, so there is no lockfile to npm ci.
       # vsce names the file neomusic-lsp-<extension version>.vsix.
