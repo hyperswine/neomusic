@@ -4,7 +4,19 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 (`MAJOR.MAJOR.MINOR.PATCH`, so 1.0.0.0 is the first stable release). After
 1.0, every change starts as a GitHub issue; see `CONTRIBUTING.md`.
 
-## 1.0.0.0 (unreleased)
+## 1.0.1.0
+
+- **Sample directory safety (#29).** Fetch refuses non-empty directories without
+  a sample marker. A failed fetch with 1.0.0.0 could already have marked a
+  personal folder. Do not run `samples clean` on such a folder. Use a dedicated
+  directory for samples.
+- **WAV validation (#30).** Asset checks reject truncated data chunks and
+  incomplete frames while accepting complete, unpadded PCM24 files.
+- **Reference and CLI help (#31–#34).** Clarified analysis windows, native WAV
+  reproducibility, export requirements and Haskell error handling. Added a
+  checked rendering example and a [release guide](RELEASE.md).
+
+## 1.0.0.0
 
 The first stable release. Score meaning, the command line and the public
 Haskell modules listed in `docs/2026-12-14-V1-RELEASE-CRITERIA.md` are frozen

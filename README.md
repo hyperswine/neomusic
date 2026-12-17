@@ -51,9 +51,8 @@ brew install hyperswine/tap/neomusic
 The binary is `neomusic` (it was `neo-music` before 1.0; see
 [CHANGELOG.md](CHANGELOG.md)). The old source-build tap
 `hyperswine/neomusic` built with `ghc@9.8`, which Homebrew disabled on
-2026-12-08, so it no longer installs. Until the 1.0.0.0 release is published,
-build from source as below. The recorded-sample libraries are separate; see
-below.
+2026-12-08, so it no longer installs. The recorded-sample libraries are
+separate; see below.
 
 ## Build and run
 
