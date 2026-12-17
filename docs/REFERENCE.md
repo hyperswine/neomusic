@@ -516,17 +516,40 @@ surface (§8). Modules depend only on those above them in this list.
 | `NeoMusic.Sheet` | LilyPond staff view | `engrave`, `sheetEvents` |
 | `NeoMusic.Analysis` | measurements of a render | `analyze` (whole render), `analyzeWindows` (a list of sample windows), `stemLevels` and `assemble` (the same, split so stems can be measured on separate threads), `Analysis`, `PartLevel`, `Window`, `Peak`, `stereoPeak`, `decibels`, `integrated`, `report` |
 
+### Checking and writing a score
+
+1. `checkDocument :: String -> Either String (Int, Double)` gives the note
+   count and seconds without recordings. `parseDocument` instead constructs
+   a document with an empty asset set and can fail on recorded instruments.
+2. `loadDocument :: [FilePath] -> FilePath -> IO (Either String Document)`
+   reads the score and declared asset headers. It can return a validation
+   error as `Left`. Opening the score can also raise an I/O exception.
+   `parseDocumentWith` and `parseSoundsWith` use assets you supply in memory.
+3. `render :: Performance -> Score -> Either String Timeline` validates and
+   converts the score. For a loaded document, pass its `performance` and
+   `score`. For a score built in Haskell, handle the same boundary as below.
+
 ```haskell
+import qualified NeoMusic.Audio as A
 import qualified NeoMusic.Score as S
 import qualified Data.Map.Strict as M
+import System.Exit (die)
 
 main :: IO ()
 main = do
   let motif = S.hit [0,4,7] 1 0.8 <> S.hush (1/2) <> S.hit [7] (1/2) 0.6
       music = S.Line "keys" motif <> S.Line "keys" (S.retro motif)
       perf = S.defaultPerformance { S.bpm = 100, S.instruments = M.singleton "keys" S.defaultInstrument }
-  S.writeAudio "music.wav" perf music
+  case S.render perf music of
+    Left problem -> die problem
+    Right timeline -> A.writeTimelineMix "music.wav" (S.mix perf) timeline
 ```
+
+A successful `render` still leaves I/O to the writer. Recorded samples can
+be read lazily after header validation. Handle I/O exceptions around writing
+for read, encoding and output errors. The convenience writers `writeAudio`,
+`writeAudioEncoded` and `writeAudioLoop` also turn a render `Left` into an
+`IOError`.
 
 **Design notes.**
 
@@ -545,8 +568,6 @@ main = do
   `writeTimelineMixWith`/`writeAudioWith` (dither), `exportAsWith`/
   `exportStreamWith` (MP3 quality). Use the short form unless you need the
   argument.
-- *Errors are values.* Parsing, validation and rendering return
-  `Either String`; only file I/O throws.
 - *Not API:* the command-line parser and the samples commands live in a
   private sublibrary (`app/cli`), and the prelude's text is internal to
   `NeoMusic.Language`.
