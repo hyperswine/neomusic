@@ -7,6 +7,11 @@ before-and-after example for any change to the language, CLI or public
 Haskell API. Check the [reference](docs/REFERENCE.md) to distinguish a fix
 that restores promised behaviour from a change to that promise.
 
+Whenever possible, give each independent change its own commit. Include
+the relevant tests and documentation in that commit and reference the
+issue number in the commit message. This makes each change easy to review
+or revert on its own.
+
 NeoMusic uses [PVP](https://pvp.haskell.org/) versions `A.B.C.D`. Choose the
 largest bump required by **all changes since the last release**.
 
