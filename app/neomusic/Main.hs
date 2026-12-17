@@ -154,8 +154,7 @@ deep :: [a] -> IO [a]
 deep = mapM evaluate
 -- Floating-point input preserves overs even with normalization disabled, so
 -- loudness measurement does not silently measure a clipped PCM export.
--- With --bars, everything is measured over those bars; with --stems, each
--- part is also written alone, before the master stage.
+-- Bar windows select mix and part tables. Headline values and stems stay full-length.
 analyzeFile :: AnalyzeOpts -> FilePath -> IO ()
 analyzeFile opts input = do
   doc <- readDocument input
@@ -168,7 +167,7 @@ analyzeFile opts input = do
       atBeat = S.beatSeconds perf music
       rate = fromIntegral (A.mixRate mix) :: Double
       toSamples (a, b) = (floor (atBeat (beatOf (a - 1)) * rate), ceiling (atBeat (beatOf b) * rate))
-      -- One window as asked for, every run of N bars, or the whole piece.
+      -- One window as asked for, successive groups of N bars, or the whole piece.
       barsOf lastBar = case (optBars opts, optSections opts) of
         (Just (a, b), _) -> [(a, min b lastBar)]
         (Nothing, Just n) -> [(a, min (a + n - 1) lastBar) | k <- [0 .. max 0 (lastBar - 1) `div` n], let a = 1 + k * n]

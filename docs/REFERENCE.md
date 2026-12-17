@@ -124,11 +124,18 @@ top level to the things you do every day.
 master stage: the peak and when it happens, the master gain, overs, the notes
 sounding at the peak (candidates, not blame), each part's level in the mix
 measured on its own stem, and, with ffmpeg on PATH, EBU R128 integrated
-loudness and true peak. `--bars A-B` measures only bars A to B (from 1, the
-meter's beats a bar); `--sections N` measures every run of N bars in one pass
-and tabulates every part across them; `--stems DIR` also writes each part
-alone, 24-bit and before the master stage, as `DIR/<part>.wav` (they sum to
-the premaster mix). The report text is diagnostic and may gain lines in 1.x.
+loudness and true peak.
+
+- `--bars A-B` selects the mix and part tables for bars A through B inclusive,
+  counting from 1 using the score's meter. `--sections N` gives those tables
+  for consecutive, non-overlapping groups of N bars. The last group can be shorter.
+- Headline peaks, peak times, master gain, overs, mastered RMS and FFmpeg's
+  EBU R128 summary always cover the full render. A peak can fall outside
+  the selected bars.
+- `--stems DIR` writes full-length, 24-bit premaster files as
+  `DIR/<part>.wav`, even with a window selected. They sum to the premaster mix.
+
+The report text is diagnostic and may gain lines in 1.x.
 *Why:* mixing by ear needs numbers to confirm what you hear
 ([Undertow](2026-10-30-UNDERTOW.md) measured blend depths this way).
 

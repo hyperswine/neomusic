@@ -62,8 +62,8 @@ defaultAudioOpts = AudioOpts { optDither = True, optRate = Nothing, optBits = No
 
 -- | Options for @analyze@.
 data AnalyzeOpts = AnalyzeOpts
-  { optBars :: Maybe (Int, Int)   -- ^ @--bars A-B@: measure bars A to B (from 1) rather than the whole piece
-  , optSections :: Maybe Int      -- ^ @--sections N@: measure every run of N bars, in one pass
+  { optBars :: Maybe (Int, Int)   -- ^ @--bars A-B@: select mix and part tables for bars A to B
+  , optSections :: Maybe Int      -- ^ @--sections N@: group consecutive bars in non-overlapping windows
   , optStems :: Maybe FilePath }  -- ^ @--stems DIR@: also write each part's premaster stem there
   deriving (Eq, Show)
 
@@ -191,9 +191,10 @@ commandHelp name = fmap (unlines . (++ conventions)) $ case name of
     , ""
     , "Renders the score and reports peaks, the master gain, the notes sounding at the peak,"
     , "each part's level in the mix and, with ffmpeg on PATH, EBU R128 loudness."
-    , "  --bars A-B       measure bars A to B (from 1, the meter's beats a bar)"
-    , "  --sections N     measure every run of N bars in one pass"
-    , "  --stems DIR      also write each part alone, before the master stage, as DIR/<part>.wav"
+    , "  --bars A-B       show mix and part tables for bars A to B (from 1)"
+    , "  --sections N     group tables by N non-overlapping bars (last may be shorter)"
+    , "  --stems DIR      write full-length premaster files as DIR/<part>.wav"
+    , "Headline peaks, gain, overs, mastered RMS and FFmpeg measurements cover the full render."
     ]
   "samples" -> Just
     [ "usage: neomusic samples path"
