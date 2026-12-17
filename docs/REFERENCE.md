@@ -107,7 +107,9 @@ and settings and compare decoded audio with an appropriate tolerance.
 
 ### export midi | sheet | staff
 
-All three read the score as written; none renders audio. *Why one `export`
+All three load the document, including declared SFZ maps, WAV headers and
+room impulses, even though they do not synthesize audio. Missing assets can
+therefore block export after a successful plain `check`. *Why one `export`
 command:* they are views of the same score (§5), and grouping them keeps the
 top level to the things you do every day.
 
@@ -264,8 +266,10 @@ expression).
 
 - `name = music` binds; bindings may refer forward. `f a b = ...` defines a
   function with fixed positional arity; a call consumes that many terms
-  (`f [0 2]`, `[f 0]*2`). Recursion, unknown names, missing arguments and
-  duplicates are errors. *Why fixed arity:* calls stay readable without
+  (`f [0 2]`, `[f 0]*2`). All definitions are parsed and duplicate names
+  fail even if unused. Unknown calls and recursion fail when the binding is
+  evaluated. For example, `unused = unused` can pass until a part uses it.
+  Missing arguments are errors. *Why fixed arity:* calls stay readable without
   parentheses everywhere, and mistakes fail instead of guessing.
 - `#k` in a signature marks a **number parameter**: `hold #k x = speed 1/k [x]`;
   a number parameter takes a number expression at the call (`echo 2 1/2 [0 4]`)
@@ -469,7 +473,8 @@ sets the master stage. Both are headers, once each.
 ## 5. Views: MIDI, numeric sheet, staff
 
 Views read the exact beat timeline; none reconstructs it from rounded seconds.
-They refuse what they can't show rather than approximating it.
+The CLI loads declared recording headers before constructing any view (§2).
+Only plain `check` skips asset loading. Each view has its own restrictions.
 
 - **MIDI** (`export midi`): SMF type 1, a conductor track with the shared
   clock as tempo changes (ramps stepped where notes sound, at least every 1/4
@@ -488,7 +493,9 @@ They refuse what they can't show rather than approximating it.
 - **Staff** (`export staff`): LilyPond piano staff with key hint, meter,
   tempo marks on a spacer line, ties across bars, gates as articulation,
   bends as glissandi or marks, and by default the step number under every
-  note. Pitches must fit A0–C8; rhythms down to 1/8 beat; tuplets fail
+  note. Pitched parts require 12-EDO with a 12-TET-aligned reference,
+  even if the numeric sheet succeeds in another tuning. Pitches must fit
+  A0–C8; rhythms down to 1/8 beat; tuplets fail
   explicitly.
 
 ## 6. The Haskell API
