@@ -5,10 +5,24 @@ Each `vX.Y.Z.W/api.json` records the public API of that release, as
 working tree with the snapshot of the newest release tag and fails when the
 API changed without the version bump the change needs.
 
-A snapshot describes the commit its tag points at, so it can be added after
-the tag. `v1.0.0.0/api.json` was recorded on 17 December 2026 from `main`,
-whose `src/`, `app/`, `neomusic.cabal`, `examples/` and `test/` are identical
-to the `v1.0.0.0` tag.
+`v1.0.0.0/api.json` was recorded on 17 December 2026 from `main`, whose
+`src/`, `app/`, `neomusic.cabal`, `examples/` and `test/` are identical to the
+`v1.0.0.0` tag. That snapshot was added after its tag; later releases follow
+the rule below.
+
+## Snapshot before the tag (decided 17 December 2026)
+
+Each new release must have its API snapshot committed before its tag is
+pushed. On a release tag (`GITHUB_REF` is a tag, or `--tag` is passed),
+`scripts/release check` fails unless `release/api/<that tag>/api.json` is in
+the tagged tree and equals the API the check computes for that tree. A
+snapshot added after the tag could be generated from newer code and record
+the wrong baseline for the next release, so it has to be part of the tagged
+commit. A snapshot copied from another version fails the equality check.
+
+To release: run `scripts/release snapshot`, commit
+`release/api/v<version>/api.json` with the release, run
+`scripts/release check`, and only then push the tag.
 
 What a snapshot holds:
 

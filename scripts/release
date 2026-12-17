@@ -493,6 +493,36 @@ def cmd_check(a):
     elif a.assets:
         check_vsix(a.assets, ev, problems)
 
+    cur = None
+    if tag and tag.startswith("v"):
+        # Jack decided on 17 December 2026 that each release's snapshot is
+        # committed before its tag is pushed. The snapshot therefore has to be
+        # in the tagged tree itself: one added later could be generated from
+        # newer code and would record the wrong baseline for the next release.
+        own = SNAPSHOT_DIR / tag / "api.json"
+        if not own.exists():
+            problems.append(f"release tag {tag}: no API snapshot at {own.relative_to(ROOT)}; "
+                            "commit it before pushing the tag")
+        else:
+            cur = build_api()
+            recorded = json.loads(own.read_text())
+            if recorded == cur:
+                print(f"ok: {own.relative_to(ROOT)} matches the API of this tree")
+            else:
+                problems.append(f"release tag {tag}: {own.relative_to(ROOT)} does not match "
+                                "the API of the tagged tree; regenerate it with "
+                                "scripts/release snapshot")
+                added, removed, changed, b, c = compare_api(recorded, cur)
+                for k in added:
+                    print(f"  not in snapshot: {k}")
+                for k in removed:
+                    print(f"  only in snapshot: {k}")
+                for k in changed:
+                    print(f"  differs: {k}\n      snapshot: {b[k]}\n      tree:     {c[k]}")
+                if recorded.get("tool_version") != cur["tool_version"]:
+                    print(f"  tool_version: snapshot {recorded.get('tool_version')}, "
+                          f"tree {cur['tool_version']}")
+
     base_tag = a.baseline or baseline_tag()
     if not base_tag:
         problems.append("no release tag found (fetch tags: git fetch --tags)")
@@ -502,7 +532,8 @@ def cmd_check(a):
             problems.append(f"no API snapshot at {snap.relative_to(ROOT)}")
         else:
             base = json.loads(snap.read_text())
-            cur = build_api()
+            if cur is None:
+                cur = build_api()
             added, removed, changed, b, c = compare_api(base, cur)
             need = required_bump(added, removed, changed)
             bv = base["tool_version"]
