@@ -159,7 +159,14 @@ fetch opts = do
   python <- findExecutable "python3" >>= maybe (die ("samples fetch needs python3 on PATH (the downloads are checked and "
     ++ "unpacked by " ++ script ++ "); the acoustic and rock libraries also need ffmpeg, and rock needs bsdtar or 7z.")) pure
   createDirectoryIfMissing True target
-  writeFile (target </> markerName) "Created by 'neomusic samples fetch'. 'neomusic samples clean' removes this directory.\n"
+  entries <- listDirectory target
+  let marker = target </> markerName
+  if null entries
+    then writeFile marker "Created by 'neomusic samples fetch'. 'neomusic samples clean' removes this directory.\n"
+    else do
+      marked <- doesFileExist marker
+      unless marked $ die ("samples fetch: refusing non-empty directory " ++ target
+        ++ " without " ++ markerName ++ "; choose a dedicated empty sample directory")
   let args = [script, "--samples", target] ++ ["--fetch" | not (fetchOffline opts)]
           ++ concat [["--only", lib] | lib <- fetchOnly opts]
           ++ maybe [] (\d -> ["--archive-dir", d]) (fetchArchiveDir opts)

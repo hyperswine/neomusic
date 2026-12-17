@@ -153,6 +153,15 @@ installed with neomusic (about 5 GB in all). They live in one directory:
   terminal). It removes only a directory `fetch` made, which it marks with a
   `.neomusic-samples` file, or an empty one.
 
+Use a dedicated sample directory. Fetch can start in an empty folder or
+resume in a marked one. It refuses a non-empty, unmarked folder before
+writing the marker or starting a download.
+
+**Existing 1.0 installations:** even a failed fetch in 1.0.0.0 could leave
+a marker in a personal directory. The marker alone cannot prove ownership.
+If you used such a directory as a fetch target, **do not run `samples clean`
+on it**. Point `NEOMUSIC_SAMPLES` at a new, dedicated directory instead.
+
 When `NEOMUSIC_SAMPLES` is unset, the default directory is also where
 rendering looks for recordings, so fetched samples need no setup.
 

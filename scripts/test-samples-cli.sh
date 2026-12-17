@@ -61,6 +61,12 @@ test ! -e "$work/home/.local/share/neomusic" || fail "clean left the empty neomu
 nm samples clean --yes | grep -q 'nothing to remove' || fail "second clean should report nothing to remove"
 
 mkdir -p "$work/mine" && printf keep > "$work/mine/precious.wav"
+env NEOMUSIC_SAMPLES="$work/mine" HOME="$work/home" "$pkg/neomusic" samples fetch \
+  --offline --only vsco --archive-dir "$work/absent" >"$work/refusal" 2>&1 \
+  && fail "fetch claimed a non-empty directory"
+grep -q 'refusing non-empty directory' "$work/refusal" || fail "fetch did not refuse before fetching"
+test ! -e "$work/mine/.neomusic-samples" || fail "fetch left a marker"
+test "$(cat "$work/mine/precious.wav")" = keep || fail "fetch touched user data"
 env NEOMUSIC_SAMPLES="$work/mine" HOME="$work/home" "$pkg/neomusic" samples clean --yes >/dev/null 2>&1 \
   && fail "clean removed a directory fetch did not make"
 test -f "$work/mine/precious.wav" || fail "clean touched a directory fetch did not make"
