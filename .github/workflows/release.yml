@@ -19,6 +19,8 @@ on:
     paths:
       - .github/workflows/release.yml
       - scripts/package-release.sh
+      - scripts/release
+      - lsp/**
       - scripts/smoke-release.sh
       - neomusic.cabal
 
@@ -119,6 +121,40 @@ jobs:
           path: dist-release/*
           if-no-files-found: error
 
+  vscode:
+    name: vscode extension
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lsp
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.13.0"
+      # The stdio test asserts a diagnostic that comes from running
+      # "neomusic check", so this job needs the CLI built, as the GHC CI
+      # jobs have it. Without it the server silently skips CLI diagnostics.
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2
+        with:
+          ghc-version: "9.8.4"
+          cabal-version: "3.16.1.0"
+      - run: cabal update
+        working-directory: .
+      - run: cabal build -j2 exe:neomusic
+        working-directory: .
+      - run: node test/test_lsp.js
+      # The extension is zero-dependency, so there is no lockfile to npm ci.
+      # vsce names the file neomusic-lsp-<extension version>.vsix.
+      - run: npx --yes @vscode/vsce@3.2.1 package
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: neomusic-vscode
+          path: lsp/*.vsix
+          if-no-files-found: error
+
   install-test:
     needs: build
     strategy:
@@ -157,14 +193,29 @@ jobs:
 
   publish:
     if: github.event_name == 'push'
-    needs: install-test
+    needs: [install-test, vscode]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ env.TAG }}
+          # The check reads the API snapshot of the previous release tag.
+          fetch-depth: 0
+      # The check reads the Haskell API through GHCi, so it needs GHC and cabal.
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d # v2
+        with:
+          ghc-version: "9.8.4"
+          cabal-version: "3.16.1.0"
+      - run: cabal update
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
+      # Refuse to publish a release whose extension is missing or at another
+      # version, or whose API changed without the matching version bump.
+      - name: Release check
+        run: scripts/release check --tag "$TAG" --assets artifacts
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ env.TAG }}
