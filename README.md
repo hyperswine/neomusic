@@ -60,7 +60,9 @@ The project builds with cabal 3.10+ and GHC 9.8 (tested with 9.8.2 and
 9.8.4; install one with `ghcup install ghc 9.8.4`). `cabal.project` pins
 the Hackage `index-state`, so dependency resolution is reproducible without
 pinning an exact compiler. With several GHCs installed, pick one with
-`cabal build all -w ghc-9.8.4`.
+`cabal build all -w ghc-9.8.4`. The Hackage package (`cabal install
+neomusic`) builds and passes its tests with GHC 9.8, 9.10, 9.12 and 9.14
+(see `tested-with` in `neomusic.cabal`).
 
 ```bash
 cabal build all
