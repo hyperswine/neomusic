@@ -4,6 +4,13 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 (`MAJOR.MAJOR.MINOR.PATCH`, so 1.0.0.0 is the first stable release). After
 1.0, every change starts as a GitHub issue; see `CONTRIBUTING.md`.
 
+## Unreleased
+
+- **Tuplets on the staff.** `export staff` writes rhythms off the 32nd-note grid
+  as `\tuplet` groups (3:2, 5:4, 7:4 ...) spanning 1/4 to 4 beats of a bar,
+  instead of refusing them. Scores that engraved before are unchanged. See
+  `docs/2026-12-20-STAFF-TUPLETS.md`.
+
 ## 1.0.1.0
 
 - **Sample directory safety (#29).** Fetch refuses non-empty directories without

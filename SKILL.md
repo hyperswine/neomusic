@@ -203,7 +203,7 @@ Renders are deterministic (seeded noise and dither), so you can compare files.
 | `global tuning must precede instrument declarations` | move `tuning` up |
 | `recording not found:` | `neomusic samples fetch`, or `NEOMUSIC_SAMPLES` (see above) |
 | `view requires 12-EDO tuning` / `unpitched instruments need an explicit MIDI percussion mapping` | MIDI or staff limits: use `pitch KEY` |
-| `sheet supports durations on a 32nd-note grid` | staff has no tuplets; MIDI and audio accept them |
+| `sheet cannot write the rhythm at beat X` | staff writes the 32nd grid and tuplets filling a 1/4–4 beat span of a bar; MIDI and audio accept any rhythm |
 
 ## Design principles
 

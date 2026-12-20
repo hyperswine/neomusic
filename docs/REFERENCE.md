@@ -495,8 +495,9 @@ Only plain `check` skips asset loading. Each view has its own restrictions.
   bends as glissandi or marks, and by default the step number under every
   note. Pitched parts require 12-EDO with a 12-TET-aligned reference,
   even if the numeric sheet succeeds in another tuning. Pitches must fit
-  A0–C8; rhythms down to 1/8 beat; tuplets fail
-  explicitly.
+  A0–C8; rhythms down to 1/8 beat, and tuplets (3:2, 5:4, 7:4 ...)
+  that fill a 1/4, 1/2, 1, 2 or 4 beat span inside a bar; other rhythms
+  fail explicitly, naming the beat.
 
 ## 6. The Haskell API
 

@@ -18,7 +18,7 @@ sheetEvents perf view score = do
   validate perf score
   (total, es) <- flatten score
   unless (meter view > 0) (Left "meter must be positive")
-  unless (dyadic total) (Left "sheet supports durations on a 32nd-note grid; tuplets are not supported")
+  unless (dyadic total) (Left "sheet needs the piece to end on the 32nd-note grid")
   mapM convert es
   where
     dyadic x = denominator (x * 8) == 1
@@ -39,7 +39,6 @@ sheetEvents perf view score = do
       let ev = case pitchIdentity i of
             Percussion _ -> (event e) {pitchShift = Const 0}
             _ -> event e
-      unless (dyadic (onset e) && dyadic (dur (event e))) (Left "sheet supports durations on a 32nd-note grid; tuplets are not supported")
       pure (staff, onset e, dur (event e), ps, ev)
 
 engrave :: Performance -> SheetView -> Score -> Either String String
@@ -47,11 +46,11 @@ engrave perf view score = do
   es <- sheetEvents perf view score
   (total, _) <- flatten score
   keyName <- maybe (Left "unsupported major key hint") Right (M.lookup (key view) keys)
-  let staff name clef =
+  let staff name clef = do
         let voices = separate (sortOn (\(_, t, _, _, _) -> t) [e | e@(s, _, _, ps, _) <- es, s == name, not (null ps)])
-            -- Gaps in secondary voices are invisible spacers, as LilyPond expects.
-            content = if null voices then [emitRest 0 total] else zipWith (\i v -> emitVoice total (if i == (0 :: Int) then "r" else "s") v) [0 ..] voices
-         in "  \\new Staff { \\clef "
+        -- Gaps in secondary voices are invisible spacers, as LilyPond expects.
+        content <- if null voices then pure [emitRest 0 total] else sequence (zipWith (\i v -> emitVoice total (if i == (0 :: Int) then "r" else "s") v) [0 ..] voices)
+        pure $ "  \\new Staff { \\clef "
               ++ clef
               ++ " \\time "
               ++ show (meter view)
@@ -78,7 +77,9 @@ engrave perf view score = do
         _ -> intercalate ", " [name ++ " 0 = " ++ keyName' z | (name, z) <- zeros]
       header = if numbers view && not (null zeros)
         then " \\header { piece = \\markup \\small \"Numbers under the notes are Neo steps: " ++ zeroText ++ "\" }\n" else ""
-  pure ("\\version \"2.24.3\"\n\\score {\n \\new PianoStaff <<\n" ++ staff Treble "treble" ++ tempoLine ++ staff Bass "bass" ++ " >>\n" ++ header ++ " \\layout { }\n}\n")
+  treble <- staff Treble "treble"
+  bass <- staff Bass "bass"
+  pure ("\\version \"2.24.3\"\n\\score {\n \\new PianoStaff <<\n" ++ treble ++ tempoLine ++ bass ++ " >>\n" ++ header ++ " \\layout { }\n}\n")
   where
     metronome speed
       | speed == fromInteger (round speed) = "\\tempo 4 = " ++ show (round speed :: Integer)
@@ -155,12 +156,18 @@ engrave perf view score = do
     -- The previous note's swell (direction, level at its end) is carried along
     -- the voice, so a phrase-long crescendo is marked once where it starts. A
     -- note that restarts quieter (a new swell) is marked again.
-    emitVoice total gap = go 0 (Flat, 0)
+    -- A voice is a run of segments (onset, length, chord, marks): its notes
+    -- and the gaps between them. Segments inside a tuplet window are written
+    -- in a \tuplet; everything else is spelled by emit, as before.
+    emitVoice total gap lane = do
+      windows <- tupletWindows total lane
+      pure (place windows (segments 0 (Flat, 0) lane))
       where
-        go at _ [] = emit gap True ("", "") at (total - at) []
-        go at previous ((_, t, d, ps, ev) : xs) =
-          emit gap True ("", "") at (t - at) [] ++ emit gap True (articulation ev t (continues (t + d) xs) (continuing previous ev)) t d ps
-            ++ go (t + d) (swellMotion ev, levelAt ev 1) xs
+        segments at _ [] = [(at, total - at, [], ("", "")) | total > at]
+        segments at previous ((_, t, d, ps, ev) : xs) =
+          [(at, t - at, [], ("", "")) | t > at]
+            ++ [(t, d, ps, articulation ev t (continues (t + d) xs) (continuing previous ev))]
+            ++ segments (t + d) (swellMotion ev, levelAt ev 1) xs
         -- Without noise: a humanized note's scatter isn't a written dynamic.
         levelAt ev u = valueAt 0 0 0 (withoutOsc (strength ev)) * valueAt 0 1 u (withoutOsc (level ev))
         continuing (before, end) ev = case (before, swellMotion ev) of
@@ -169,6 +176,27 @@ engrave perf view score = do
           _ -> False
         continues t ((_, u, _, qs, _) : _) = u == t && not (null qs)
         continues _ [] = False
+        place _ [] = ""
+        place windows ((t, d, ps, m) : later) = case [w | w@(a, l, _) <- windows, a <= t, t < a + l] of
+          w@(a, l, _) : _ ->
+            let (inside, after) = within (a + l) ((t, d, ps, m) : later)
+             in tuplet w inside ++ place windows after
+          [] ->
+            -- Only a gap can reach into a window; it is split at the window's start.
+            let cut = minimum (t + d : [a | (a, _, _) <- windows, t < a, a < t + d])
+             in emit gap True m t (cut - t) ps ++ place windows ([(cut, t + d - cut, ps, m) | cut < t + d] ++ later)
+        -- The segments before the window's end, splitting a gap that crosses it.
+        within end ((t, d, ps, m) : later)
+          | t + d <= end = let (xs, ys) = within end later in ((t, d, ps, m) : xs, ys)
+          | t < end = ([(t, end - t, ps, m)], (end, t + d - end, ps, m) : later)
+        within _ later = ([], later)
+        -- p notes in the time of q: written values are the sounding ones times p/q.
+        tuplet (a, l, p) inside =
+          let q = tupletBase p
+              scale x = x * fromInteger p / fromInteger q
+              body = concat [emitIn gap True m (scale (t - a)) (scale d) ps | (t, d, ps, m) <- inside]
+              barline = if aligned beats (a + l) then "| " else ""
+           in "\\tuplet " ++ show p ++ "/" ++ show q ++ " { " ++ body ++ "} " ++ barline
     -- The gate becomes an articulation on the note's first segment, or for a
     -- note that rings past its written length, a "let ring" tie on its last.
     -- Gate and fermata as before; a bend that ends elsewhere draws a glissando
@@ -216,6 +244,51 @@ engrave perf view score = do
           barline = if at + d == boundary then " | " else " "
           marked = (if first then front else "") ++ (if d == remaining then back else "")
        in chord ++ spelling ++ (if null ps then "" else marked) ++ tie ++ barline ++ emit gap False (front, back) (at + d) (remaining - d) ps
+    -- Inside a tuplet, positions are written ones from its start: the longest
+    -- value that fits and starts on its own unit (or on a beat), tied as needed.
+    -- A note's last value may also start halfway through its unit (r8 c4).
+    emitIn _ _ _ _ 0 _ = ""
+    emitIn gap first (front, back) at remaining ps =
+      let fitting = [(value, s) | (value, s) <- choices, value <= remaining, placed value]
+          unit value = min 1 (undotted value)
+          placed value = aligned (unit value) at || (value == remaining && not (null ps) && aligned (unit value / 2) at)
+          (d, spelling) = case fitting of x : _ -> x; [] -> (1 / 8, "32")
+          chord = case ps of [] -> gap; [p] -> pitch p; _ -> "<" ++ unwords (map pitch ps) ++ ">"
+          tie = if not (null ps) && d < remaining then "~" else ""
+          marked = (if first then front else "") ++ (if d == remaining then back else "")
+       in chord ++ spelling ++ (if null ps then "" else marked) ++ tie ++ " " ++ emitIn gap False (front, back) (at + d) (remaining - d) ps
+    undotted value = if value `elem` [6, 3, 3 / 2, 3 / 4, 3 / 8] then value * 2 / 3 else value
+    -- Tuplet windows for one voice, as (start, length, p). A boundary off the
+    -- 32nd-note grid needs one: the shortest span of 1/4, 1/2, 1, 2 or 4 beats,
+    -- aligned from the bar and inside it, that no note crosses, where the
+    -- boundaries divide the span into p equal parts (p odd) and the written
+    -- values land on the 32nd-note grid. Windows chosen this way nest, so the
+    -- outermost ones are kept.
+    tupletWindows total lane =
+      let notes = [(t, d) | (_, t, d, _, _) <- lane]
+          points = nub (sort (total : concat [[t, t + d] | (t, d) <- notes]))
+          off = [x | x <- points, denominator (x * 8) /= 1]
+          candidates x =
+            [ (a, l, p)
+            | l <- [1 / 4, 1 / 2, 1, 2, 4], l <= beats
+            , let bar = fromInteger (floor (x / beats)) * beats
+                  a = bar + fromInteger (floor ((x - bar) / l)) * l
+                  inner = [(y - a) / l | y <- points, a < y, y < a + l]
+                  p = oddPart (foldr (lcm . denominator) 1 inner)
+                  q = tupletBase p
+            , a + l <= bar + beats
+            , p > 1
+            , null [() | (t, d) <- notes, edge <- [a, a + l], t < edge, edge < t + d]
+            , all (\y -> denominator (y * l * fromInteger p / fromInteger q * 8) == 1) inner ]
+          window x = case candidates x of
+            w : _ -> Right w
+            [] -> Left ("sheet cannot write the rhythm at beat " ++ showBeat x ++ ": it is off the 32nd-note grid and is not a tuplet filling a 1/4, 1/2, 1, 2 or 4 beat span of its bar")
+          outer ws = [w | w@(a, l, _) <- ws, not (any (\(b, m, _) -> (b, m) /= (a, l) && b <= a && a + l <= b + m) ws)]
+       in outer . nub <$> mapM window off
+    oddPart k = if even k && k > 0 then oddPart (k `div` 2) else k
+    -- 3 in the time of 2, 5 or 7 in the time of 4, 9 to 15 in the time of 8.
+    tupletBase p = last (takeWhile (< p) (iterate (* 2) 1))
+    showBeat x = show (numerator x) ++ (if denominator x == 1 then "" else "/" ++ show (denominator x))
     choices = [(6, "1."), (4, "1"), (3, "2."), (2, "2"), (3 / 2, "4."), (1, "4"), (3 / 4, "8."), (1 / 2, "8"), (3 / 8, "16."), (1 / 4, "16"), (1 / 8, "32")]
     -- Rhythm spelling by the usual rules for simple time (as in Gould, Behind
     -- Bars). A value may be written at beat p of the bar (p from 0) when:

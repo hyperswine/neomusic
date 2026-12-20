@@ -1180,6 +1180,26 @@ scoreGroup = Group "NeoMusic score and views"
       -- Positions count from the bar, so every bar of 3/4 reads alike.
       three <- engraved 3 "0:3  0:3  0:1 2:2  0:2 2:1  _:1/2 0:1 2:3/2"
       assert ("c'2. | c'2. | c'4 d'2 | c'2 d'4 | r8 c'8~ c'8 d'8~ d'4 |" `isInfixOf` three))
+  , ("staff writes tuplets that fill a beat-aligned span", withTests 1 $ property $ do
+      let engraved m src = do
+            doc <- evalEither (parseDocument (header ++ "meter " ++ show (m :: Int) ++ "\nright: " ++ src ++ "\n"))
+            pure (engrave (performance doc) ((sheetView doc) {numbers = False}) (score doc))
+      four <- engraved 4 $ "[0 2 4]:1/3 5 [7 9 11 12 11]:1/5 7  [0 4 7]:2/3 12:2  _:1/3 0:2/3 2:1/2 4:1/2 5:2"
+        ++ "  [0 2 4 5 7 9 11]:2/7 12:2  0:4/3 2:2/3 4:2  0:2/3 2:1/3 4:3"
+      written <- evalEither four
+      assert (all (`isInfixOf` written)
+        -- Eighth triplets, a quintuplet and a septuplet in one beat or two.
+        [ "\\tuplet 3/2 { c'8 d'8 e'8 } f'4 \\tuplet 5/4 { g'16 a'16 b'16 c''16 b'16 } g'4 |"
+        , "\\tuplet 7/4 { c'8 d'8 e'8 f'8 g'8 a'8 b'8 } c''2 |"
+        -- Quarter triplets span two beats; a rest and the note after it share one.
+        , "| \\tuplet 3/2 { c'4 e'4 g'4 } c''2 |", "| \\tuplet 3/2 { r8 c'4 } d'8 e'8 f'2 |"
+        , "| \\tuplet 3/2 { c'2 d'4 } e'2 |", "| \\tuplet 3/2 { c'4 d'8 } e'4~ e'2 |" ])
+      -- A tuplet that ends the bar is followed by its bar line.
+      three <- engraved 3 "0 2 [4 5 7]:1/3"
+      assert (either (const False) ("c'4 d'4 \\tuplet 3/2 { e'8 f'8 g'8 } |" `isInfixOf`) three)
+      -- Rhythms that are neither on the 32nd-note grid nor a tuplet still fail.
+      assert . isLeft =<< engraved 4 "0:1/16 2:15/16 4:3"
+      assert . isLeft =<< engraved 4 "0:1/3")
   , ("LilyPond golden views", withTests 1 $ property $ do
       mapM_ (\name -> do
         source <- evalIO (readFile ("examples/neomusic/"++name++".neomusic"))
