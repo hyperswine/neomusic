@@ -40,7 +40,7 @@ neomusic play FILE [AUDIO OPTIONS]
 neomusic render FILE -o OUT [AUDIO OPTIONS]
 neomusic export midi FILE -o OUT.mid
 neomusic export sheet FILE [-o OUT.txt|OUT.html] [--marks] [--flat]
-neomusic export staff FILE -o OUT.ly [--pdf] [--no-numbers] [--dynamics]
+neomusic export staff FILE -o OUT.ly [--pdf] [--no-numbers] [--dynamics] [--legend NAME=KIND,...]
 neomusic analyze FILE [--bars A-B | --sections N] [--stems DIR]
 neomusic samples path | fetch [...] | clean [--yes]
 neomusic --help | -h        neomusic --version | -V        neomusic COMMAND --help
@@ -121,6 +121,17 @@ top level to the things you do every day.
 - `export staff FILE -o OUT.ly`: LilyPond source for a piano-style staff with
   the step numbers under the notes. `--no-numbers` leaves them off;
   `--dynamics` (since 1.0.2.0) writes dynamic letters from attack strength;
+  `--legend NAME=KIND,...` (since 1.0.2.0) adds a legend after the music for
+  each named instrument: every chord it plays, once, in order of first use,
+  with its name and its notes as Neo steps. A chord is three or more pitch
+  classes, or a bare fifth, sounding together; a note counts while its gate
+  holds it, so pedalled and legato arpeggios count. KIND is `chords` (names and
+  steps), `guitar` (a fret diagram in standard tuning, low E on the left, each
+  string's step under it; when the written voicing needs more than four
+  fingers within four frets, the most compact shape with the same notes over
+  the same bass, marked "another voicing" with the written steps) or `piano`
+  (a keyboard with the chord's keys dotted and each labelled with its step).
+  `rh+lh=piano` takes two instruments as one part; they must share step 0.
   `--pdf`
   also runs `lilypond` to typeset `OUT.pdf` (the `.ly` is written first, so a
   missing lilypond loses nothing).
@@ -519,7 +530,7 @@ surface (§8). Modules depend only on those above them in this list.
 | `NeoMusic.Language` | the `.neomusic` text format | `Document`, `SheetView`, `Staff`, `Assets`, `parseDocument`, `checkDocument`, `loadDocument`, `checkAssets`, `documentAssets`, `parseSounds`, `prettyScore`, `pitchNumber` |
 | `NeoMusic.Midi` | MIDI view | `midi`, `midiPitch`, `tempoChanges` |
 | `NeoMusic.Numeric` | numeric sheet view | `NumericView` (`showMarks`, `flatBars`), `plain`, `numeric`, `numericPage`, `numericHtml`, `numericLanes`, `Legend`, `legend` |
-| `NeoMusic.Sheet` | LilyPond staff view | `engrave`, `engraveWith` and `StaffOptions` (1.0.2.0), `sheetEvents` |
+| `NeoMusic.Sheet` | LilyPond staff view | `engrave`, `engraveWith`, `StaffOptions` and `Legend` (1.0.2.0), `sheetEvents` |
 | `NeoMusic.Analysis` | measurements of a render | `analyze` (whole render), `analyzeWindows` (a list of sample windows), `stemLevels` and `assemble` (the same, split so stems can be measured on separate threads), `Analysis`, `PartLevel`, `Window`, `Peak`, `stereoPeak`, `decibels`, `integrated`, `report` |
 
 ### Checking and writing a score

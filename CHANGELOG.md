@@ -14,9 +14,16 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
   mf, f and the rest from attack strength (`vel`), once per change, taking each
   bar's strongest attack on the staff. Parts that never set strength stay
   unmarked, and humanizing doesn't change the marks. Without the flag the
-  output is unchanged. Haskell: `engraveWith`, `StaffOptions` and
+  output is unchanged. Haskell: `engraveWith`, `StaffOptions` (`staffDynamics`) and
   `defaultStaffOptions` in `NeoMusic.Sheet`; `engrave` is
   `engraveWith defaultStaffOptions`. See `docs/2026-12-20-STAFF-DYNAMICS.md`.
+- **Chord legends on the staff, opt-in.** `export staff --legend gtr=guitar,lh=piano`
+  adds, after the music, every chord each named instrument plays, once, named
+  (Dm9, Gmaj7/B ...) with its notes as Neo steps, and for `guitar` a fret
+  diagram with each string's step, for `piano` a keyboard with the keys marked
+  and labelled; `chords` gives names and steps only. `rh+lh` joins two
+  instruments. Haskell: `Legend` and the `staffLegends` field of
+  `StaffOptions`. See `docs/2026-12-20-STAFF-LEGENDS.md`.
 - **Release gate.** `scripts/release check` counts a usage line that only gains
   optional `[...]` groups as an addition, as RELEASE.md already said an
   optional flag is; it used to call it a removal and demand a major bump.

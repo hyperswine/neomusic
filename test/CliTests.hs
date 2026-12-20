@@ -42,7 +42,7 @@ cliGroup = Group "neomusic command line"
   , ("defaults are unchanged", unit $ do
       defaultAudioOpts === AudioOpts True Nothing Nothing Nothing False
       defaultSheetOpts === SheetOpts False False
-      defaultStaffOpts === StaffOpts False True False)
+      defaultStaffOpts === StaffOpts False True False [])
   , ("--loop is a flag, once", unit $ do
       parseArgs ["render", "a.neomusic", "-o", "a.wav", "--loop"]
         === Right (Run (Render "a.neomusic" "a.wav" defaultAudioOpts {optLoop = True}))
@@ -68,9 +68,13 @@ cliGroup = Group "neomusic command line"
       parseArgs ["export", "staff", "a.neomusic", "-o", "a.ly", "--pdf"]
         === Right (Run (ExportStaff "a.neomusic" "a.ly" defaultStaffOpts {optPdf = True}))
       parseArgs ["export", "staff", "--no-numbers", "a.neomusic", "--pdf", "--output=a.ly"]
-        === Right (Run (ExportStaff "a.neomusic" "a.ly" StaffOpts {optPdf = True, optNumbers = False, optDynamics = False}))
+        === Right (Run (ExportStaff "a.neomusic" "a.ly" StaffOpts {optPdf = True, optNumbers = False, optDynamics = False, optLegends = []}))
       parseArgs ["export", "staff", "a.neomusic", "-o", "a.ly", "--dynamics"]
         === Right (Run (ExportStaff "a.neomusic" "a.ly" defaultStaffOpts {optDynamics = True}))
+      parseArgs ["export", "staff", "a.neomusic", "-o", "a.ly", "--legend", "gtr=guitar,keys=piano"]
+        === Right (Run (ExportStaff "a.neomusic" "a.ly" defaultStaffOpts {optLegends = [("gtr", "guitar"), ("keys", "piano")]}))
+      assert (isLeft (parseArgs ["export", "staff", "a.neomusic", "-o", "a.ly", "--legend", "gtr=banjo"]))
+      assert (isLeft (parseArgs ["export", "staff", "a.neomusic", "-o", "a.ly", "--legend", "gtr"]))
       parseArgs ["export", "sheet", "a.neomusic", "--marks"] === Right (Run (ExportSheet "a.neomusic" Nothing defaultSheetOpts {optMarks = True}))
       parseArgs ["export", "sheet", "a.neomusic", "-o", "a.txt"] === Right (Run (ExportSheet "a.neomusic" (Just "a.txt") defaultSheetOpts))
       parseArgs ["export", "sheet", "--flat", "a.neomusic", "-o", "a.html"]

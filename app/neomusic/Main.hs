@@ -13,7 +13,7 @@ import Control.Monad (forM_, when)
 import NeoMusic.Language
 import NeoMusic.Midi (midi)
 import NeoMusic.Numeric (NumericView (..), numericHtml, numericPage, plain)
-import NeoMusic.Sheet (StaffOptions (..), engraveWith)
+import NeoMusic.Sheet (Legend (..), StaffOptions (..), engraveWith)
 import qualified NeoMusic.Score as S
 import System.Environment (getArgs)
 import System.Directory (createDirectoryIfMissing, findExecutable)
@@ -67,7 +67,7 @@ runCommand command = case command of
   ExportStaff input output opts -> do
     doc <- readDocument input
     let view = (sheetView doc) {numbers = optNumbers opts}
-    text <- orDie (engraveWith StaffOptions {staffDynamics = optDynamics opts} (performance doc) view (score doc))
+    text <- orDie (engraveWith StaffOptions {staffDynamics = optDynamics opts, staffLegends = [(n, legendKind k) | (n, k) <- optLegends opts]} (performance doc) view (score doc))
     writeFile output text
     when (optPdf opts) $ do
       executable <- findExecutable "lilypond"
@@ -224,3 +224,10 @@ analyzeFile opts input = do
             pure (written + 1)
       count <- write (0 :: Int) stems
       putStrLn ("Stems: " ++ show count ++ " files in " ++ dir ++ ", 24-bit and before the master stage: added together they are the mix before it.")
+
+-- | The CLI checked the spelling; anything else is chords.
+legendKind :: String -> Legend
+legendKind k = case k of
+  "guitar" -> LegendGuitar
+  "piano" -> LegendPiano
+  _ -> LegendChords

@@ -1200,11 +1200,40 @@ scoreGroup = Group "NeoMusic score and views"
       -- Rhythms that are neither on the 32nd-note grid nor a tuplet still fail.
       assert . isLeft =<< engraved 4 "0:1/16 2:15/16 4:3"
       assert . isLeft =<< engraved 4 "0:1/3")
+  , ("staff --legend lists each chord once, named, with its notes as steps", withTests 1 $ property $ do
+      let legendOf kinds src = do
+            doc <- evalEither (parseDocument (header ++ "meter 4\n" ++ src))
+            pure (engraveWith defaultStaffOptions {staffLegends = kinds} (performance doc) (sheetView doc) (score doc))
+          -- Open C (x32010), A minor 7 twice (shown once), then C over E.
+          part = "g: (-12 -8 -5 0 4):4 (-15 -12 -8 -5 0):2 (-15 -5 0 4):2 (-8 -5 0):4\n"
+      out <- legendOf [("right", LegendGuitar)] ("right: " ++ drop 3 part) >>= evalEither
+      -- C, Am7 (its second voicing is the same chord) and C/E.
+      let count needle text = length (filter (needle `isPrefixOf`) (tails text))
+      count "\\center-column { \\bold" out === 3
+      assert ("\\concat { \"C\" }" `isInfixOf` out && "\\concat { \"Am7\" }" `isInfixOf` out && "\\concat { \"C/E\" }" `isInfixOf` out)
+      -- Open C and C/E are playable as written; this Am7 needs a stretch, so
+      -- it is shown in another voicing with the written steps beside it.
+      count "another voicing" out === 1
+      assert ("written -15 -12 -8 -5 0" `isInfixOf` out)
+      -- Each sounding string's note is labelled with its step.
+      mapM_ (\st -> assert (("\\teeny \"" ++ st ++ "\"") `isInfixOf` out)) ["-12", "-8", "-5", "0", "4"]
+      piano <- legendOf [("right", LegendPiano)] ("right: " ++ drop 3 part) >>= evalEither
+      assert ("\\filled-box" `isInfixOf` piano && "\\draw-circle" `isInfixOf` piano)
+      chords <- legendOf [("right", LegendChords)] ("right: " ++ drop 3 part) >>= evalEither
+      assert ("\\teeny \"-12 -8 -5 0 4\"" `isInfixOf` chords)
+      -- A melody alone has no chords; a missing instrument is an error.
+      melody <- legendOf [("right", LegendChords)] "right: 0 2 4 5\n" >>= evalEither
+      assert ("no chords" `isInfixOf` melody)
+      missing <- legendOf [("nobody", LegendChords)] "right: 0 2 4 5\n"
+      assert (either ("unknown instrument nobody" `isInfixOf`) (const False) missing)
+      -- Without a legend the page ends with the score.
+      unlegended <- legendOf [] ("right: " ++ drop 3 part) >>= evalEither
+      assert (not ("\\markup \\column" `isInfixOf` unlegended)))
   , ("staff --dynamics marks the dynamic where it changes", withTests 1 $ property $ do
       let engravedWith options extra src = do
             doc <- evalEither (parseDocument (header ++ extra ++ "meter 4\n" ++ src))
             evalEither (engraveWith options (performance doc) ((sheetView doc) {numbers = False}) (score doc))
-          engraved = engravedWith (StaffOptions True)
+          engraved = engravedWith defaultStaffOptions {staffDynamics = True}
       -- Off by default: engrave writes no letters.
       unmarked <- engravedWith defaultStaffOptions "" "right: vel 0.4 [0 2 4 5]\n"
       assert ("{ c'4 d'4 e'4 f'4 |" `isInfixOf` unmarked)

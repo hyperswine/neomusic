@@ -1,11 +1,12 @@
 -- | Piano engraving is a view over exact beat events, never audio samples.
-module NeoMusic.Sheet (engrave, engraveWith, StaffOptions (..), defaultStaffOptions, sheetEvents) where
+module NeoMusic.Sheet (engrave, engraveWith, StaffOptions (..), Legend (..), defaultStaffOptions, sheetEvents) where
 
 import Control.Monad (unless)
 import Numeric (showFFloat)
 import Data.List (intercalate, nub, sort, sortOn, (\\))
 import qualified Data.Map.Strict as M
 import Data.Ratio (denominator, numerator)
+import NeoMusic.Chords (Shape (..), chordName, guitarShape, guitarStrings, noteName, soundingChords)
 import NeoMusic.Language (SheetView (..), Staff (..))
 import NeoMusic.Midi (midiPitch)
 import qualified NeoMusic.Pitch as P
@@ -42,13 +43,19 @@ sheetEvents perf view score = do
       pure (staff, onset e, dur (event e), ps, ev)
 
 -- | Engraving choices beyond the 'SheetView' (added in 1.0.2.0).
-newtype StaffOptions = StaffOptions
-  { staffDynamics :: Bool -- ^ dynamic letters from attack strength (@export staff --dynamics@)
+data StaffOptions = StaffOptions
+  { staffDynamics :: Bool             -- ^ dynamic letters from attack strength (@export staff --dynamics@)
+  , staffLegends :: [(Name, Legend)]  -- ^ a legend below the music for these instruments (@--legend@)
   } deriving (Eq, Show)
 
--- | What 'engrave' uses: no dynamic letters.
+-- | What a legend shows for an instrument: every chord it plays, once, with
+-- its name and its notes as Neo steps, and with 'LegendGuitar' a fret diagram
+-- (standard tuning) or with 'LegendPiano' a keyboard with the keys marked.
+data Legend = LegendChords | LegendGuitar | LegendPiano deriving (Eq, Show)
+
+-- | What 'engrave' uses: no dynamic letters, no legend.
 defaultStaffOptions :: StaffOptions
-defaultStaffOptions = StaffOptions {staffDynamics = False}
+defaultStaffOptions = StaffOptions {staffDynamics = False, staffLegends = []}
 
 engrave :: Performance -> SheetView -> Score -> Either String String
 engrave = engraveWith defaultStaffOptions
@@ -104,8 +111,29 @@ engraveWith options perf view score = do
         then " \\header { piece = \\markup \\small \"Numbers under the notes are Neo steps: " ++ zeroText ++ "\" }\n" else ""
   treble <- staff Treble "treble"
   bass <- staff Bass "bass"
-  pure ("\\version \"2.24.3\"\n\\score {\n \\new PianoStaff <<\n" ++ treble ++ tempoLine ++ bass ++ " >>\n" ++ header ++ " \\layout { }\n}\n")
+  legends <- mapM (legendFor es) (staffLegends options)
+  pure ("\\version \"2.24.3\"\n\\score {\n \\new PianoStaff <<\n" ++ treble ++ tempoLine ++ bass ++ " >>\n" ++ header ++ " \\layout { }\n}\n" ++ concat legends)
   where
+    -- A legend: the chords one instrument plays, each once, below the music.
+    -- "rh+lh" is one part played by both instruments (a piano's two hands).
+    legendFor es (spec, kind) = do
+      let names = splitOn '+' spec
+      zeros <- mapM zeroOf names
+      zero <- case nub zeros of
+        [z] -> Right z
+        _ -> Left ("legend: " ++ intercalate ", " names ++ " have different step 0s, so one legend can't number their notes")
+      -- A note rings for its gate (pedal and legato hold it into the next), so
+      -- an arpeggio under the pedal is a chord.
+      let notes = [(t, d * max 1 (gate ev), ps) | (b, (_, t, d, ps, ev)) <- zip flattened es, instrument b `elem` names, not (null ps)]
+      pure (legendMarkup (key view `elem` flatKeys) kind (intercalate " + " names) zero (soundingChords notes))
+    zeroOf name = do
+      i <- maybe (Left ("legend: unknown instrument " ++ name)) Right (M.lookup name (instruments perf))
+      unless (pitchIdentity i == Pitched) (Left ("legend: " ++ name ++ " is not a pitched instrument"))
+      midiPitch (tuning i) (P.Step 0)
+    splitOn c text = case break (== c) text of
+      (a, _ : b) -> a : splitOn c b
+      (a, []) -> [a]
+    flatKeys = ["F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb"]
     metronome speed
       | speed == fromInteger (round speed) = "\\tempo 4 = " ++ show (round speed :: Integer)
       | otherwise = "\\tempo \"" ++ show speed ++ " BPM\""
@@ -386,3 +414,115 @@ separate = foldl insert []
     insert (lane : lanes) e@(_, t, _, _, _) = case reverse lane of
       (_, a, d, _, _) : _ | a + d <= t -> (lane ++ [e]) : lanes
       _ -> lane : insert lanes e
+
+-- | LilyPond markup for one instrument's legend, set after the score: a title,
+-- then the chords in rows, each with its name, its drawing and its notes as
+-- Neo steps from the instrument's 0 (lowest first).
+legendMarkup :: Bool -> Legend -> Name -> Int -> [[Int]] -> String
+-- Each row is its own top-level markup, so a long legend breaks across pages.
+legendMarkup flats kind name zero chords =
+  "\\markup \\column { \\vspace #1.5 \\line { \\bold \"" ++ name ++ "\" \\hspace #1 \\italic \""
+    ++ title ++ "\" } }\n"
+    ++ (if null chords then "\\markup \\line { \\italic \"no chords: nothing sounds as three notes or a fifth together\" }\n"
+        else concatMap row (pack 0 [] [(width c, cell c) | c <- chords]))
+  where
+    title = case kind of
+      LegendChords -> "chords (numbers are Neo steps)"
+      LegendGuitar -> "guitar chords, standard tuning (numbers are Neo steps)"
+      LegendPiano -> "piano chords (numbers are Neo steps)"
+    row cells = "\\markup \\column { \\vspace #0.6 \\line { " ++ intercalate " \\hspace #2.5 " cells ++ " } }\n"
+    -- Fill rows up to about a line's width (staff spaces).
+    pack _ current [] = [reverse current | not (null current)]
+    pack used current ((w, c) : more)
+      | not (null current) && used + w > lineWidth = reverse current : pack w [c] more
+      | otherwise = pack (used + w + 2.5) (c : current) more
+    lineWidth = 88 :: Double
+    width c = case kind of
+      LegendChords -> max 6 (0.9 * fromIntegral (length (stepsText c)))
+      LegendGuitar -> 10
+      LegendPiano -> max (keyboardWidth c) (0.9 * fromIntegral (length (stepsText c)))
+    stepsText c = unwords [show (p - zero) | p <- c]
+    label c = maybe (unwords (map (noteName flats) (nub [p `mod` 12 | p <- c]))) id (chordName flats c)
+    cell c = "\\center-column { \\bold " ++ symbol (label c) ++ " \\vspace #0.2 " ++ drawing c ++ " }"
+    -- Accidentals as LilyPond's glyphs, raised and close to the letter.
+    symbol text = "\\concat { " ++ unwords (map piece (chunks text)) ++ " }"
+      where
+        piece (Left '♯') = "\\raise #0.6 \\teeny \\sharp"
+        piece (Left _) = "\\raise #0.4 \\teeny \\flat"
+        piece (Right t) = show t
+        chunks t = case break (`elem` "♯♭") t of
+          ("", []) -> []
+          (a, []) -> [Right a]
+          (a, x : more) -> [Right a | not (null a)] ++ Left x : chunks more
+    drawing c = case kind of
+      LegendChords -> "\\teeny \"" ++ stepsText c ++ "\""
+      LegendGuitar -> case guitarShape c of
+        Just (Exact frets) -> fretboard frets []
+        Just (Other frets) -> fretboard frets ["another voicing", "written " ++ stepsText c]
+        Nothing -> "\\column { \\teeny \\italic \"no hand shape\" \\teeny \"" ++ stepsText c ++ "\" }"
+      LegendPiano -> keyboard c
+    -- A fret diagram, low E on the left, top at the baseline, with each
+    -- sounding string's note as a Neo step under it.
+    fretboard frets notes =
+      let fretted = [f | Just f <- frets, f > 0]
+          base = if null fretted || maximum fretted <= 4 then 1 else minimum fretted
+          rows = max 4 (maybe 0 id (if null fretted then Nothing else Just (maximum fretted - base + 1)))
+          top = -1.2
+          bottom = top - fromIntegral rows * fretStep
+          x i = fromIntegral i * stringStep
+          line (x0, y0) (x1, y1) w = "\\path #" ++ num w ++ " #'((moveto " ++ num x0 ++ " " ++ num y0
+            ++ ") (lineto " ++ num x1 ++ " " ++ num y1 ++ "))"
+          strings = [line (x i, top) (x i, bottom) 0.1 | i <- [0 .. 5 :: Int]]
+          bars = [line (0, top - fromIntegral r * fretStep) (x (5 :: Int), top - fromIntegral r * fretStep) (if r == 0 && base == 1 then 0.45 else 0.1) | r <- [0 .. rows]]
+          marks = concat
+            [ case fret of
+                Nothing -> ["\\translate #'(" ++ num (x i) ++ " . " ++ num (top + 0.45) ++ ") \\center-align \\teeny \"×\""]
+                Just 0 -> ["\\translate #'(" ++ num (x i) ++ " . " ++ num (top + 0.6) ++ ") \\draw-circle #0.32 #0.1 ##f"]
+                Just f -> ["\\translate #'(" ++ num (x i) ++ " . " ++ num (top - (fromIntegral (f - base) + 0.5) * fretStep) ++ ") \\draw-circle #0.45 #0 ##t"]
+            | (i, fret) <- zip [0 :: Int ..] frets ]
+          -- The lowest fret shown, left of its row, when the shape is up the neck.
+          position = ["\\translate #'(-0.5 . " ++ num (top - 0.75 * fretStep) ++ ") \\right-align \\teeny \"" ++ show base ++ "fr\"" | base > 1]
+          -- Neighbouring strings' labels alternate rows so wide ones don't touch.
+          labels = [ "\\translate #'(" ++ num (x i) ++ " . " ++ num (bottom - (if odd i then 2.2 else 1.1)) ++ ") \\center-align \\teeny \"" ++ show (open + f - zero) ++ "\""
+                   | (i, open, Just f) <- zip3 [0 :: Int ..] guitarStrings frets ]
+          extra = [ "\\translate #'(" ++ num (x (5 :: Int) / 2) ++ " . " ++ num (bottom - 3.6 - 1.4 * fromIntegral k) ++ ") \\center-align \\teeny \\italic \"" ++ t ++ "\""
+                  | (k, t) <- zip [0 :: Int ..] notes ]
+       in "\\overlay { " ++ unwords (strings ++ bars ++ marks ++ position ++ labels ++ extra) ++ " }"
+    stringStep = 1.6 :: Double
+    fretStep = 1.4 :: Double
+    -- A keyboard from the white key below the lowest note to the one above
+    -- the highest, top at the baseline, the chord's keys dotted and labelled
+    -- with their steps.
+    keyRange c = (whiteAtOrBelow (minimum c - 1), whiteAtOrAbove (maximum c + 1))
+    whites (lo, hi) = [k | k <- [lo .. hi], isWhite k]
+    keyboardWidth c = keyWidth * fromIntegral (length (whites (keyRange c)))
+    keyboard c =
+      let range@(lo, hi) = keyRange c
+          ws = whites range
+          xOf k = keyWidth * fromIntegral (length (takeWhile (< k) ws))
+          centre k = if isWhite k then xOf k + keyWidth / 2 else xOf k
+          y0 = -keyHeight - 0.3
+          outline k = "\\translate #'(" ++ num (xOf k) ++ " . " ++ num y0 ++ ") \\path #0.1 #'((moveto 0 0) (lineto " ++ num keyWidth
+            ++ " 0) (lineto " ++ num keyWidth ++ " " ++ num keyHeight ++ ") (lineto 0 " ++ num keyHeight ++ ") (closepath))"
+          black k = "\\translate #'(" ++ num (centre k - blackWidth / 2) ++ " . " ++ num (y0 + keyHeight - blackHeight)
+            ++ ") \\filled-box #'(0 . " ++ num blackWidth ++ ") #'(0 . " ++ num blackHeight ++ ") #0"
+          dot k = (if isWhite k then "" else "\\with-color #white ") ++ "\\translate #'(" ++ num (centre k) ++ " . "
+            ++ num (y0 + if isWhite k then 0.9 else keyHeight - blackHeight + 0.7) ++ ") \\draw-circle #0.42 #0 ##t"
+          -- Labels under the keys, dropped a line when the last one is close.
+          labels = go Nothing (sort c)
+            where
+              go _ [] = []
+              go previous (k : ks) =
+                let x = centre k
+                    lowered = case previous of Just (px, False) -> x - px < 1.9; _ -> False
+                 in ("\\translate #'(" ++ num x ++ " . " ++ num (y0 + if lowered then -2.4 else -1.3)
+                      ++ ") \\center-align \\teeny \"" ++ show (k - zero) ++ "\"") : go (Just (x, lowered)) ks
+       in "\\overlay { " ++ unwords (map outline ws ++ [black k | k <- [lo .. hi], not (isWhite k)] ++ map dot c ++ labels) ++ " }"
+    keyWidth = 1.5 :: Double
+    keyHeight = 5.2
+    blackWidth = 0.95
+    blackHeight = 3.3
+    isWhite k = (k `mod` 12) `elem` [0, 2, 4, 5, 7, 9, 11]
+    whiteAtOrBelow k = if isWhite k then k else k - 1
+    whiteAtOrAbove k = if isWhite k then k else k + 1
+    num x = showFFloat (Just 2) (x :: Double) ""

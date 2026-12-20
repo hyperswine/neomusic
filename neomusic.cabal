@@ -86,7 +86,8 @@ library
   -- prelude's definitions are documented as language (docs/REFERENCE.md), not
   -- as a Haskell value someone could depend on.
   other-modules:
-        NeoMusic.Prelude
+        NeoMusic.Chords
+      , NeoMusic.Prelude
 
 -- The command line is not library API. It lives in a private sublibrary rather
 -- than inside the executable so the test suite can still test the parser
