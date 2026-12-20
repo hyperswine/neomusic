@@ -64,3 +64,4 @@ Pages written before 2026-10-21 came from HaskPlayground, where they moved into 
 | 2026-12-20 | [STAFF-TUPLETS](2026-12-20-STAFF-TUPLETS.md) | intent and record: the staff view writes triplets, quintuplets and other tuplets that fill a beat-aligned span |
 | 2026-12-20 | [STAFF-DYNAMICS](2026-12-20-STAFF-DYNAMICS.md) | intent and record: dynamic letters on the staff, from attack strength, per staff and bar |
 | 2026-12-20 | [STAFF-LEGENDS](2026-12-20-STAFF-LEGENDS.md) | intent and record: chord legends (names, guitar and piano diagrams, notes as steps) after the staff |
+| 2026-12-20 | [VOICE-LINES](2026-12-20-VOICE-LINES.md) | intent, proposal (#41): words a score sings, with SoulX-Singer; Kokoro and SoulX-Singer trials measured |
