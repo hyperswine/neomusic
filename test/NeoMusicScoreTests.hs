@@ -1200,6 +1200,28 @@ scoreGroup = Group "NeoMusic score and views"
       -- Rhythms that are neither on the 32nd-note grid nor a tuplet still fail.
       assert . isLeft =<< engraved 4 "0:1/16 2:15/16 4:3"
       assert . isLeft =<< engraved 4 "0:1/3")
+  , ("staff --dynamics marks the dynamic where it changes", withTests 1 $ property $ do
+      let engravedWith options extra src = do
+            doc <- evalEither (parseDocument (header ++ extra ++ "meter 4\n" ++ src))
+            evalEither (engraveWith options (performance doc) ((sheetView doc) {numbers = False}) (score doc))
+          engraved = engravedWith (StaffOptions True)
+      -- Off by default: engrave writes no letters.
+      unmarked <- engravedWith defaultStaffOptions "" "right: vel 0.4 [0 2 4 5]\n"
+      assert ("{ c'4 d'4 e'4 f'4 |" `isInfixOf` unmarked)
+      changes <- engraved "" "right: vel 0.4 [0 2 4 5] [vel 0.4 [7:2] vel 0.3 [5 4]] cresc 0.4 0.9 [2 4 5 7] vel 0.9 [9:2 7:2] vel 0.6 [humanize 3 [5 4 2 0]] 0:4\n"
+      -- A bar's dynamic is its strongest attack, so softer notes in a figure
+      -- are unmarked; a cresc. is marked from where it starts, and the level
+      -- it reaches after it; humanizing doesn't count; plain notes are fff.
+      assert ("c'4\\p d'4 e'4 f'4 | g'2 f'4 e'4 | d'4_\\markup \\italic \"cresc.\" e'4 f'4 g'4 | a'2\\ff g'2 | f'4\\mf e'4 d'4 c'4 | c'1\\fff |" `isInfixOf` changes)
+      fading <- engraved "" "right: vel 0.8 [0 2 4 5] dim 0.8 0.3 [7 5 4 2] vel 0.3 [0:4]\n"
+      assert ("c'4\\f d'4 e'4 f'4 | g'4_\\markup \\italic \"dim.\" f'4 e'4 d'4 | c'1\\pp |" `isInfixOf` fading)
+      -- A part that never sets strength (humanized or not) gets no marks.
+      plain <- engraved "" "right: 0 2 4 5 humanize 4 [7 5 4 2]\n"
+      assert ("{ c'4 d'4 e'4 f'4 | g'4 f'4 e'4 d'4 |" `isInfixOf` plain)
+      -- As in a piano reduction, a staff shows the strongest dynamic in a bar,
+      -- whichever instrument plays it.
+      shared <- engraved "instrument a = piano staff treble\ninstrument b = piano staff treble\n" "a: vel 0.4 [0 _ 0 _ 0 _ 0 _]\nb: vel 0.8 [_ 4 _ 4 _ 4 _ 4]\n"
+      assert ("c'4\\f e'4 c'4 e'4 | c'4 e'4 c'4 e'4 |" `isInfixOf` shared))
   , ("LilyPond golden views", withTests 1 $ property $ do
       mapM_ (\name -> do
         source <- evalIO (readFile ("examples/neomusic/"++name++".neomusic"))

@@ -419,7 +419,33 @@ def compare_api(base, cur):
     added = sorted(k for k in c if k not in b)
     removed = sorted(k for k in b if k not in c)
     changed = sorted(k for k in b if k in c and b[k] != c[k])
+    # A usage line that only gains optional [...] groups (a new optional flag)
+    # still accepts every invocation it did: not a removal (RELEASE.md: an
+    # optional CLI flag is a minor change).
+    removed = [k for k in removed
+               if not any(widened_usage(k, n) for n in added)]
     return added, removed, changed, b, c
+
+
+USAGE = "cli usage: "
+
+
+def usage_tokens(line):
+    return re.findall(r"\[[^\]]*\]|\S+", line)
+
+
+def widened_usage(old, new):
+    """True when new is old with optional [...] groups inserted."""
+    if not (old.startswith(USAGE) and new.startswith(USAGE)):
+        return False
+    o, n = usage_tokens(old[len(USAGE):]), usage_tokens(new[len(USAGE):])
+    i = 0
+    for tok in n:
+        if i < len(o) and tok == o[i]:
+            i += 1
+        elif not (tok.startswith("[") and tok.endswith("]")):
+            return False
+    return i == len(o) and len(n) > len(o)
 
 
 def required_bump(added, removed, changed):

@@ -1,9 +1,9 @@
 -- | Piano engraving is a view over exact beat events, never audio samples.
-module NeoMusic.Sheet (engrave, sheetEvents) where
+module NeoMusic.Sheet (engrave, engraveWith, StaffOptions (..), defaultStaffOptions, sheetEvents) where
 
 import Control.Monad (unless)
 import Numeric (showFFloat)
-import Data.List (intercalate, nub, sort, sortOn)
+import Data.List (intercalate, nub, sort, sortOn, (\\))
 import qualified Data.Map.Strict as M
 import Data.Ratio (denominator, numerator)
 import NeoMusic.Language (SheetView (..), Staff (..))
@@ -41,15 +41,40 @@ sheetEvents perf view score = do
             _ -> event e
       pure (staff, onset e, dur (event e), ps, ev)
 
+-- | Engraving choices beyond the 'SheetView' (added in 1.0.2.0).
+newtype StaffOptions = StaffOptions
+  { staffDynamics :: Bool -- ^ dynamic letters from attack strength (@export staff --dynamics@)
+  } deriving (Eq, Show)
+
+-- | What 'engrave' uses: no dynamic letters.
+defaultStaffOptions :: StaffOptions
+defaultStaffOptions = StaffOptions {staffDynamics = False}
+
 engrave :: Performance -> SheetView -> Score -> Either String String
-engrave perf view score = do
+engrave = engraveWith defaultStaffOptions
+
+-- | 'engrave' with options.
+engraveWith :: StaffOptions -> Performance -> SheetView -> Score -> Either String String
+engraveWith options perf view score = do
   es <- sheetEvents perf view score
   (total, _) <- flatten score
   keyName <- maybe (Left "unsupported major key hint") Right (M.lookup (key view) keys)
   let staff name clef = do
-        let voices = separate (sortOn (\(_, t, _, _, _) -> t) [e | e@(s, _, _, ps, _) <- es, s == name, not (null ps)])
+        -- Each event carries its instrument beside its staff, for dynamics.
+        let tagged = zipWith (\b (s, t, d, ps, ev) -> ((s, instrument b), t, d, ps, ev)) flattened es
+            voices = separate (sortOn (\(_, t, _, _, _) -> t) [e | e@((s, _), _, _, ps, _) <- tagged, s == name, not (null ps)])
+            -- An instrument that never sets strength plays at the default 1; it gets no marks.
+            quiet = nub [i | ((s, i), _, _, _, _) <- tagged, s == name] \\ nub [i | ((s, i), _, _, ps, ev) <- tagged, s == name, not (null ps), abs (attack ev - 1) > 1e-9]
+            -- As in a piano reduction, a staff's dynamic in a bar is that of its
+            -- strongest attack there, over every instrument that sets one:
+            -- softer notes inside a figure or under a melody are phrasing, not
+            -- changes of dynamic. Notes in a cresc. or dim. don't count: that
+            -- is marked from where it starts.
+            levels = M.map dynamicOf (M.fromListWith max [(barOf t, attack ev) | ((s, i), t, _, ps, ev) <- tagged, s == name, not (null ps), i `notElem` quiet, not (swells ev)])
         -- Gaps in secondary voices are invisible spacers, as LilyPond expects.
-        content <- if null voices then pure [emitRest 0 total] else sequence (zipWith (\i v -> emitVoice total (if i == (0 :: Int) then "r" else "s") v) [0 ..] voices)
+        content <- case voices of
+          [] -> pure [emitRest 0 total]
+          main : _ -> sequence (zipWith (\i v -> emitVoice total (if i == (0 :: Int) then "r" else "s") quiet levels (if i == 0 then [] else [barOf t | ((_, who), t, _, _, _) <- main, who `notElem` quiet]) v) [0 ..] voices)
         pure $ "  \\new Staff { \\clef "
               ++ clef
               ++ " \\time "
@@ -159,15 +184,24 @@ engrave perf view score = do
     -- A voice is a run of segments (onset, length, chord, marks): its notes
     -- and the gaps between them. Segments inside a tuplet window are written
     -- in a \tuplet; everything else is spelled by emit, as before.
-    emitVoice total gap lane = do
+    emitVoice total gap quiet levels primary lane = do
       windows <- tupletWindows total lane
-      pure (place windows (segments 0 (Flat, 0) lane))
+      pure (place windows (segments 0 (Flat, 0) Nothing lane))
       where
-        segments at _ [] = [(at, total - at, [], ("", "")) | total > at]
-        segments at previous ((_, t, d, ps, ev) : xs) =
-          [(at, t - at, [], ("", "")) | t > at]
-            ++ [(t, d, ps, articulation ev t (continues (t + d) xs) (continuing previous ev))]
-            ++ segments (t + d) (swellMotion ev, levelAt ev 1) xs
+        -- shown: the dynamic last written in this voice.
+        segments at _ _ [] = [(at, total - at, [], ("", "")) | total > at]
+        segments at previous shown (((_, name), t, d, ps, ev) : xs) =
+          let swelling = continuing previous ev
+              letter = if swells ev then dynamicOf (attack ev) else M.findWithDefault (dynamicOf (attack ev)) (barOf t) levels
+              -- Mark the first note and each change, but not inside a marked
+              -- cresc. or dim.; a second voice leaves the mark to the main
+              -- voice when that plays in this bar.
+              covered = barOf t `elem` primary
+              mark = staffDynamics options && name `notElem` quiet && not swelling && Just letter /= shown && not covered
+              (front, back) = articulation ev t (continues (t + d) xs) swelling
+           in [(at, t - at, [], ("", "")) | t > at]
+                ++ [(t, d, ps, (front ++ (if mark then "\\" ++ letter else ""), back))]
+                ++ segments (t + d) (swellMotion ev, levelAt ev 1) (if mark || covered then Just letter else shown) xs
         -- Without noise: a humanized note's scatter isn't a written dynamic.
         levelAt ev u = valueAt 0 0 0 (withoutOsc (strength ev)) * valueAt 0 1 u (withoutOsc (level ev))
         continuing (before, end) ev = case (before, swellMotion ev) of
@@ -258,6 +292,27 @@ engrave perf view score = do
           marked = (if first then front else "") ++ (if d == remaining then back else "")
        in chord ++ spelling ++ (if null ps then "" else marked) ++ tie ++ " " ++ emitIn gap False (front, back) (at + d) (remaining - d) ps
     undotted value = if value `elem` [6, 3, 3 / 2, 3 / 4, 3 / 8] then value * 2 / 3 else value
+    -- An attack strength as a dynamic letter, by the usual MIDI velocity of each
+    -- (ppp 16, pp 33, p 49, mp 64, mf 80, f 96, ff 112, fff 127), split halfway.
+    -- The written attack: humanizing only ever softens a note by its noise
+    -- (vary), so the noise at the top of its range gives the strength as
+    -- written, and a humanized score reads as the plain one.
+    attack ev = valueAt 0 0 0 (written (strength ev)) :: Double
+    written sig = case sig of
+      Noise {} -> Const 1
+      Osc _ _ -> Const 0
+      a :+: b -> written a :+: written b
+      a :*: b -> written a :*: written b
+      Cents a -> Cents (written a)
+      Start a -> Start (written a)
+      _ -> sig
+    barOf t = floor (t / beats) :: Integer
+    swells ev = swellMotion ev `elem` [Rising, Falling]
+    dynamicOf a =
+      let velocity = 127 * a
+       in case [letter | (edge, letter) <- zip [24.5, 41, 56.5, 72, 88, 104, 119.5] ["ppp", "pp", "p", "mp", "mf", "f", "ff"], velocity < edge] of
+            letter : _ -> letter
+            [] -> "fff"
     -- Tuplet windows for one voice, as (start, length, p). A boundary off the
     -- 32nd-note grid needs one: the shortest span of 1/4, 1/2, 1, 2 or 4 beats,
     -- aligned from the bar and inside it, that no note crosses, where the
@@ -324,7 +379,7 @@ engrave perf view score = do
       | otherwise = 1
 
 -- Greedy interval partition: each lane is monophonic; chord events stay intact.
-separate :: [(Staff, Rational, Rational, [Int], Event)] -> [[(Staff, Rational, Rational, [Int], Event)]]
+separate :: [(a, Rational, Rational, [Int], Event)] -> [[(a, Rational, Rational, [Int], Event)]]
 separate = foldl insert []
   where
     insert [] e = [[e]]

@@ -167,7 +167,7 @@ library as read-only.
 | `export midi S -o s.mid` | MIDI type 1, GM piano and channel 10 |
 | `export sheet S [--marks]`, or `-o s.txt\|s.html` | numeric notation |
 | `export sheet S -o s.html --flat` | numeric with flat bars (0.x `hybrid`) |
-| `export staff S -o s.ly [--pdf] [--no-numbers]` | LilyPond; `--pdf` needs `lilypond` |
+| `export staff S -o s.ly [--pdf] [--no-numbers] [--dynamics]` | LilyPond; `--pdf` needs `lilypond`; `--dynamics` adds p/mf/f from strength |
 
 Audio options: `--rate 8000..192000`, `--bits 16|24`, `--mp3-quality 0-9`,
 `--no-dither`, `--loop`. Options go anywhere after the command, as `--flag VALUE`

@@ -82,11 +82,12 @@ defaultSheetOpts = SheetOpts { optMarks = False, optFlat = False }
 -- | Options for @export staff@.
 data StaffOpts = StaffOpts
   { optPdf :: Bool       -- ^ @--pdf@: also run lilypond
-  , optNumbers :: Bool } -- ^ step numbers over the notes (default on; @--no-numbers@)
+  , optNumbers :: Bool   -- ^ step numbers over the notes (default on; @--no-numbers@)
+  , optDynamics :: Bool } -- ^ dynamic letters from attack strength (@--dynamics@)
   deriving (Eq, Show)
 
 defaultStaffOpts :: StaffOpts
-defaultStaffOpts = StaffOpts { optPdf = False, optNumbers = True }
+defaultStaffOpts = StaffOpts { optPdf = False, optNumbers = True, optDynamics = False }
 
 versionText :: String
 versionText = "neomusic " ++ showVersion Paths.version
@@ -116,7 +117,7 @@ usage = unlines $
   , "  export midi FILE -o OUT.mid                 write a standard MIDI file"
   , "  export sheet FILE [-o OUT] [--marks] [--flat]"
   , "                                              numeric sheet: .txt, .html, or standard output"
-  , "  export staff FILE -o OUT.ly [--pdf] [--no-numbers]"
+  , "  export staff FILE -o OUT.ly [--pdf] [--no-numbers] [--dynamics]"
   , "                                              LilyPond staff (--pdf needs lilypond)"
   , "  analyze FILE [--bars A-B | --sections N] [--stems DIR]"
   , "                                              peaks, master gain, part levels, LUFS"
@@ -176,7 +177,7 @@ commandHelp name = fmap (unlines . (++ conventions)) $ case name of
   "export" -> Just
     [ "usage: neomusic export midi FILE -o OUT.mid"
     , "       neomusic export sheet FILE [-o OUT.txt|OUT.html] [--marks] [--flat]"
-    , "       neomusic export staff FILE -o OUT.ly [--pdf] [--no-numbers]"
+    , "       neomusic export staff FILE -o OUT.ly [--pdf] [--no-numbers] [--dynamics]"
     , ""
     , "midi    a standard MIDI file with the score's tempo map"
     , "sheet   the numeric sheet; without -o it is printed as text"
@@ -185,6 +186,7 @@ commandHelp name = fmap (unlines . (++ conventions)) $ case name of
     , "staff   LilyPond source for a piano-style staff"
     , "          --pdf          also typeset OUT.pdf with lilypond (must be on PATH)"
     , "          --no-numbers   leave the step numbers off the notes"
+    , "          --dynamics     write dynamics (p, mf, f ...) from the notes' strength"
     ]
   "analyze" -> Just
     [ "usage: neomusic analyze FILE [--bars A-B | --sections N] [--stems DIR]"
@@ -234,7 +236,7 @@ removed name = case name of
   "midi" -> Just "export midi FILE -o OUT.mid"
   "sheet" -> Just "export sheet FILE [-o OUT.txt|OUT.html] [--marks]"
   "hybrid" -> Just "export sheet FILE -o OUT.html --flat"
-  "staff" -> Just "export staff FILE -o OUT.ly [--pdf] [--no-numbers]"
+  "staff" -> Just "export staff FILE -o OUT.ly [--pdf] [--no-numbers] [--dynamics]"
   _ -> Nothing
 
 isHelp :: String -> Bool
@@ -287,11 +289,11 @@ parseArgs args = case args of
                | takeExtension o `notElem` [".txt", ".html"] -> Left "export sheet: the output must end in .txt or .html (use export staff for LilyPond/PDF)"
         _ -> Right (Run (ExportSheet file out opts))
     "staff" -> do
-      (flags, files) <- options "export staff" [output, Opt ["--pdf"] False, Opt ["--no-numbers"] False] rest
+      (flags, files) <- options "export staff" [output, Opt ["--pdf"] False, Opt ["--no-numbers"] False, Opt ["--dynamics"] False] rest
       file <- one "export staff" files
       out <- value "--output" flags `orElse` "export staff needs an output file: neomusic export staff FILE -o OUT.ly"
       if takeExtension out == ".ly" then Right () else Left "export staff: the output must end in .ly (--pdf writes the PDF beside it)"
-      Right (Run (ExportStaff file out StaffOpts { optPdf = has "--pdf" flags, optNumbers = not (has "--no-numbers" flags) }))
+      Right (Run (ExportStaff file out StaffOpts { optPdf = has "--pdf" flags, optNumbers = not (has "--no-numbers" flags), optDynamics = has "--dynamics" flags }))
     _ -> Left ("export: unknown format " ++ show kind ++ "; use midi, sheet or staff (see neomusic export --help)")
   "analyze" : rest -> do
     (flags, files) <- options "analyze" [Opt ["--bars"] True, Opt ["--sections"] True, Opt ["--stems"] True] rest

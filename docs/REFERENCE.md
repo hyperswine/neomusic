@@ -40,7 +40,7 @@ neomusic play FILE [AUDIO OPTIONS]
 neomusic render FILE -o OUT [AUDIO OPTIONS]
 neomusic export midi FILE -o OUT.mid
 neomusic export sheet FILE [-o OUT.txt|OUT.html] [--marks] [--flat]
-neomusic export staff FILE -o OUT.ly [--pdf] [--no-numbers]
+neomusic export staff FILE -o OUT.ly [--pdf] [--no-numbers] [--dynamics]
 neomusic analyze FILE [--bars A-B | --sections N] [--stems DIR]
 neomusic samples path | fetch [...] | clean [--yes]
 neomusic --help | -h        neomusic --version | -V        neomusic COMMAND --help
@@ -119,7 +119,9 @@ top level to the things you do every day.
   vibrato and swell marks; `--flat` (HTML only) adds flat bars above pitched
   events, the prototype 0.x called `hybrid`.
 - `export staff FILE -o OUT.ly`: LilyPond source for a piano-style staff with
-  the step numbers under the notes. `--no-numbers` leaves them off; `--pdf`
+  the step numbers under the notes. `--no-numbers` leaves them off;
+  `--dynamics` (since 1.0.2.0) writes dynamic letters from attack strength;
+  `--pdf`
   also runs `lilypond` to typeset `OUT.pdf` (the `.ly` is written first, so a
   missing lilypond loses nothing).
 
@@ -492,6 +494,9 @@ Only plain `check` skips asset loading. Each view has its own restrictions.
   serialization: the source is the full notation.
 - **Staff** (`export staff`): LilyPond piano staff with key hint, meter,
   tempo marks on a spacer line, ties across bars, gates as articulation,
+  with `--dynamics` dynamic letters from attack strength (each bar's
+  strongest attack on the staff, written where it changes; parts that never
+  set strength unmarked),
   bends as glissandi or marks, and by default the step number under every
   note. Pitched parts require 12-EDO with a 12-TET-aligned reference,
   even if the numeric sheet succeeds in another tuning. Pitches must fit
@@ -514,7 +519,7 @@ surface (§8). Modules depend only on those above them in this list.
 | `NeoMusic.Language` | the `.neomusic` text format | `Document`, `SheetView`, `Staff`, `Assets`, `parseDocument`, `checkDocument`, `loadDocument`, `checkAssets`, `documentAssets`, `parseSounds`, `prettyScore`, `pitchNumber` |
 | `NeoMusic.Midi` | MIDI view | `midi`, `midiPitch`, `tempoChanges` |
 | `NeoMusic.Numeric` | numeric sheet view | `NumericView` (`showMarks`, `flatBars`), `plain`, `numeric`, `numericPage`, `numericHtml`, `numericLanes`, `Legend`, `legend` |
-| `NeoMusic.Sheet` | LilyPond staff view | `engrave`, `sheetEvents` |
+| `NeoMusic.Sheet` | LilyPond staff view | `engrave`, `engraveWith` and `StaffOptions` (1.0.2.0), `sheetEvents` |
 | `NeoMusic.Analysis` | measurements of a render | `analyze` (whole render), `analyzeWindows` (a list of sample windows), `stemLevels` and `assemble` (the same, split so stems can be measured on separate threads), `Analysis`, `PartLevel`, `Window`, `Peak`, `stereoPeak`, `decibels`, `integrated`, `report` |
 
 ### Checking and writing a score
