@@ -4,20 +4,20 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 (`MAJOR.MAJOR.MINOR.PATCH`, so 1.0.0.0 is the first stable release). After
 1.0, every change starts as a GitHub issue; see `CONTRIBUTING.md`.
 
-## 1.0.2.0 (unreleased)
+## 1.0.2.0
 
-- **Tuplets on the staff.** `export staff` writes rhythms off the 32nd-note grid
+- **Tuplets on the staff (#38).** `export staff` writes rhythms off the 32nd-note grid
   as `\tuplet` groups (3:2, 5:4, 7:4 ...) spanning 1/4 to 4 beats of a bar,
   instead of refusing them. Scores that engraved before are unchanged. See
   `docs/2026-12-20-STAFF-TUPLETS.md`.
-- **Dynamic marks on the staff, opt-in.** `export staff --dynamics` writes p,
+- **Dynamic marks on the staff, opt-in (#39).** `export staff --dynamics` writes p,
   mf, f and the rest from attack strength (`vel`), once per change, taking each
   bar's strongest attack on the staff. Parts that never set strength stay
   unmarked, and humanizing doesn't change the marks. Without the flag the
   output is unchanged. Haskell: `engraveWith`, `StaffOptions` (`staffDynamics`) and
   `defaultStaffOptions` in `NeoMusic.Sheet`; `engrave` is
   `engraveWith defaultStaffOptions`. See `docs/2026-12-20-STAFF-DYNAMICS.md`.
-- **Chord legends on the staff, opt-in.** `export staff --legend gtr=guitar,lh=piano`
+- **Chord legends on the staff, opt-in (#40).** `export staff --legend gtr=guitar,lh=piano`
   adds, after the music, every chord each named instrument plays, once, named
   (Dm9, Gmaj7/B ...) with its notes as Neo steps, and for `guitar` a fret
   diagram with each string's step, for `piano` a keyboard with the keys marked
