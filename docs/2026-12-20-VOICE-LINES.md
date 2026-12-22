@@ -171,3 +171,48 @@ Additive, a minor version in 1.x:
 3. `sung` voices: voice folders, the reference written as a score, the bundled
    English voice.
 4. F0 for bends and vibrato (melody control); an example score.
+
+## 2026-12-23: clip length, lead-in and cache keys
+
+Voice lines shipped in 1.0.3.0. Singing a whole song with them (14 lines of
+words, 106 words) showed the words were often hard to make out. Whisper
+(large-v3-turbo) transcribed the singer's track of the finished song, and the
+transcript was compared with the lyric:
+
+| Version | Words misheard |
+| --- | --- |
+| Before these changes | 33 of 106 |
+| Clip cut to its score, rests written before each line | 18 of 106 |
+| These changes | 10 of 106 |
+
+Each row is one take, so small differences mean little.
+
+**The clip must match its score.** The model's bundled English example lasts
+10.8 s, but its notes describe only 5.22 to 10.28 s, and the model does not
+trim it. The singer heard other words under the reference notes. The demo's
+recipe now cuts that passage, and NeoMusic refuses a voice folder whose
+recording and score differ by more than one 20 ms model frame.
+
+**The singer needs a moment before the first word.** The model's own examples
+open with 0.13 to 0.31 s of silence. Without any, it starts at full voice and
+the first consonant is lost, so each line now gets 0.24 s, added outside the
+written notes. How much of that to hear was tested on 42 sung lines (318
+words), by muting the same takes up to different points:
+
+| Voice heard from | Words misheard |
+| --- | --- |
+| The beat | 40 of 318 |
+| 0.1 s before the beat, fading in | 27 of 318 |
+| The start of the lead-in | 26 of 318 |
+
+Hearing all of it let two lines that open on a vowel start 0.14 to 0.17 s
+early, so the voice fades in over the last 0.1 s.
+
+**Cache keys cover what is sung, and seeds what is written.** A line's key now
+includes the pitch curves the model is given: the phrase's after shaping, and
+the reference voice's. Only melody control reads them, so a change there sings
+only those lines again. The seed comes from the request alone, so two settings
+can be compared on the same take.
+
+Lines with a written glide, bend or vibrato are still the least clear: 7 of
+their 29 words were misheard, against 3 of 77 in the others.

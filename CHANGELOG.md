@@ -4,6 +4,20 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 (`MAJOR.MAJOR.MINOR.PATCH`, so 1.0.0.0 is the first stable release). After
 1.0, every change starts as a GitHub issue; see `CONTRIBUTING.md`.
 
+## Unreleased
+
+- **Clearer first words in sung lines.** NeoMusic now gives the singer 0.24 s
+  of rest before each line, so it no longer swallows the first consonant, and
+  fades the voice in over the 0.1 s before the first note. Notes keep their
+  times. Lines that already open with a longer rest are not sung again; the
+  others are, on the first render.
+- **A voice recording must match its score.** `render` and `check --assets`
+  stop if `voice.wav` is longer or shorter than `voice.neomusic` describes,
+  which used to garble the words without an error. The
+  [English demo setup](examples/neomusic/voices/english-demo/README.md) had
+  this fault and now cuts its recording to length. If you made `voice.wav`
+  with the old command, run the new one.
+
 ## 1.0.3.0
 
 - **Voice lines (#41).** Write syllables and holds above a melody using

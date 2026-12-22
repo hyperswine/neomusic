@@ -22,6 +22,7 @@ import NeoMusic.Recording (Recording (..), SampleSet (..), findDirectory, findFi
 import System.Directory (doesFileExist)
 import System.FilePath (takeDirectory, (</>))
 import NeoMusic.Score
+import Numeric (showFFloat)
 import Text.Parsec hiding (Line, label, token)
 import Text.Parsec.String (Parser)
 
@@ -398,7 +399,17 @@ loadVoiceDir dirs docPath voicePath = do
                 Left e -> Left (scorePath ++ ": " ++ show e)
                 Right text -> do
                   doc <- either (Left . ((scorePath ++ ": ") ++)) Right (parseDocument text)
-                  _ <- either (Left . ((scorePath ++ ": ") ++)) Right (vocalReference (performance doc) (score doc))
+                  VocalLine _ _ described _ <- either (Left . ((scorePath ++ ": ") ++)) Right (vocalReference (performance doc) (score doc))
+                  -- The singer hears the recording from its start while it reads this score. If one is
+                  -- longer, other words sound under these notes and every line comes out garbled, with
+                  -- no error to say why. The singer works in 20 ms frames, so that is as close as the
+                  -- two need to agree.
+                  let recorded = fromIntegral (recordingFrames rec) / recordingRate rec
+                      seconds x = showFFloat (Just 3) x " s"
+                  when (abs (recorded - described) > 0.02 + 1e-9)
+                    (Left (dir ++ ": voice.wav is " ++ seconds recorded ++ " long but voice.neomusic describes "
+                      ++ seconds described ++ " (cut the recording to the passage the score describes, or"
+                      ++ " write the whole recording in the score)"))
                   Right (voicePath, dir)
 
 -- | @check --assets@: the score check first ('checkDocument'), so a score or declaration

@@ -227,30 +227,55 @@ class VoiceRunnerTests(unittest.TestCase):
         for i in range(10, 40):
             self.assertAlmostEqual(out[i], f0[i], places=4)
 
-    def test_humanize_toggle_changes_cache_key(self):
-        p = sample_phrase("h0", "ooh", 60)
-        p["control"] = "melody"
-        p["f0"] = [261.63] * 15 + [392.0] * 15
-        req = {
+    def melody_and_score_request(self):
+        melody = {**sample_phrase("h0", "ooh", 60), "control": "melody", "f0": [261.63] * 15 + [392.0] * 15}
+        return {
             "version": 1,
             "engine": "soulx-singer",
             "device": "cpu",
             "voice": {"wav": str(self.voice_wav), "prompt": self.prompt},
-            "phrases": [p],
+            "phrases": [melody, sample_phrase("p1", "ahh", 69)],
         }
-        r_on = vr.run_request(req, self.cache_dir, self.tmp, "mock", humanize_f0=True)
-        r_off = vr.run_request(req, self.cache_dir, self.tmp, "mock", humanize_f0=False)
-        self.assertNotEqual(r_on["phrases"][0]["hash"], r_off["phrases"][0]["hash"])
-        self.assertNotEqual(
-            Path(r_on["phrases"][0]["wav"]).read_bytes(),
-            Path(r_off["phrases"][0]["wav"]).read_bytes(),
-        )
+
+    def test_humanize_toggle_changes_only_melody_phrases(self):
+        req = self.melody_and_score_request()
+        on = vr.run_request(req, self.cache_dir, self.tmp, "mock", humanize_f0=True)["phrases"]
+        off = vr.run_request(req, self.cache_dir, self.tmp, "mock", humanize_f0=False)["phrases"]
+        self.assertNotEqual(on[0]["hash"], off[0]["hash"])
+        self.assertNotEqual(Path(on[0]["wav"]).read_bytes(), Path(off[0]["wav"]).read_bytes())
+        # Score control reads no pitch curve, so its phrase isn't sung again.
+        self.assertEqual(on[1]["hash"], off[1]["hash"])
+        self.assertEqual([p["cached"] for p in off], [False, True])
+        # Same seeds: the two settings differ by the shaping alone.
+        self.assertEqual([p["seed"] for p in on], [p["seed"] for p in off])
+
+    def test_reference_pitch_is_part_of_melody_keys(self):
+        # The voice's pitch can change without voice.wav changing: a new sidecar, or
+        # pyworld missing on one run and there on the next.
+        def sing(reference_hz):
+            reading = {**self.prompt, "f0": [reference_hz] * 63}
+            with patch.object(vr, "extract_prompt_f0", lambda *args: reading):
+                return vr.run_request(self.melody_and_score_request(), self.cache_dir, self.tmp, "mock")["phrases"]
+
+        first, second, again = sing(220.0), sing(221.0), sing(220.0)
+        self.assertEqual([p["cached"] for p in second], [False, True])
+        self.assertEqual([p["cached"] for p in again], [True, True])
+        self.assertEqual([p["seed"] for p in first], [p["seed"] for p in second])
 
     def test_extract_prompt_f0_falls_back_cleanly(self):
         # No sidecar and silent/minimal wav -> falls back to score-derived F0.
         prompt = sample_phrase("prompt", "ahh", 69)
         res = vr.extract_prompt_f0(self.voice_wav, prompt)
         self.assertTrue(any(x > 0.0 for x in res["f0"]))
+
+    @unittest.skipUnless(importlib.util.find_spec("numpy"), "reading a sidecar needs numpy")
+    def test_reference_pitch_keeps_the_score_frame_count(self):
+        import numpy as np
+        frames = len(vr.prompt_with_f0(self.prompt)["f0"])
+        for length in (frames - 5, frames + 5):
+            np.save(self.voice_wav.with_name("voice.wav.f0.npy"), np.full(length, 220.0))
+            f0 = vr.extract_prompt_f0(self.voice_wav, self.prompt)["f0"]
+            self.assertEqual((len(f0), f0[0]), (frames, 220.0))
 
 
 if __name__ == "__main__":

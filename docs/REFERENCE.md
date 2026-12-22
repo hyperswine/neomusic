@@ -77,6 +77,10 @@ syllable without a gap.
 
 `--assets` then reads each declared SFZ map, WAV header, room impulse and
 voice reference score. It reports the first missing or invalid asset.
+A voice's `voice.wav` must be as long as its `voice.neomusic` describes, to
+within 20 ms; rendering checks this too. *Why:* the singer hears the recording
+from its start while it reads the score. If one is longer, other words sound
+under those notes and every line comes out garbled, with no error to say why.
 Use it to verify a sample pack. A WAV data chunk must fit in the file and contain whole sample
 frames. A final alignment byte may be absent. Neither mode decodes audio or checks render-time region coverage.
 
@@ -496,6 +500,14 @@ In [Harbour Lights](../examples/neomusic/harbour-lights.neomusic),
 extends the previous syllable by one note. Rests take no syllables.
 Lag and gate determine the sung intervals. Strength and level apply
 to the synthesized audio and leave silence in the gaps.
+
+The singer gets at least 0.24 s of rest before a line's first word. If the score
+writes less, NeoMusic adds the difference, and the notes keep their times.
+*Why:* with no rest, the singer starts at full voice and swallows the first
+consonant. The voice fades in over the last 0.1 s before the first note, or since
+the line before ended if that is less, so a consonant can come just ahead of the
+beat. An envelope on the voice starts with that fade, and so does the line's own
+fade-in if it takes less than 50 ms.
 
 A plain phrase uses score control. A glide, bend or vibrato selects
 melody control. NeoMusic samples the pitch signal at 50 Hz and derives

@@ -3,7 +3,7 @@ module VoiceTests (voiceGroup) where
 
 import Control.Exception (evaluate)
 import Data.Either (isLeft, isRight)
-import Data.List (isInfixOf)
+import Data.List (isInfixOf, unzip4)
 import qualified Data.ByteString as BS
 import qualified Data.Vector.Unboxed as VU
 import Hedgehog
@@ -13,6 +13,7 @@ import NeoMusic.Language
   , parseDocument, parseSounds )
 import NeoMusic.Midi (midi)
 import NeoMusic.Numeric (numericPage, plain)
+import NeoMusic.Recording (Recording (..), Region (..), SampleSet (..))
 import qualified NeoMusic.Score as S
 import NeoMusic.Sheet (engrave)
 import NeoMusic.Voice
@@ -20,11 +21,16 @@ import System.Directory (createDirectoryIfMissing, findExecutable)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 
+-- | A voice recording of this many seconds.
+writeVoiceWav :: FilePath -> Double -> IO ()
+writeVoiceWav voiceDir seconds = A.pcmWav (voiceDir </> "voice.wav") 16000
+  [VU.generate (round (seconds * 16000)) (\i -> 0.2 * sin (2 * pi * 220 * fromIntegral i / 16000))]
+
+-- | A 1.5 s recording, and the three beats at 120 bpm that describe it.
 writeTinyVoiceFolder :: FilePath -> IO ()
 writeTinyVoiceFolder voiceDir = do
   createDirectoryIfMissing True voiceDir
-  let samples = VU.generate 1600 (\i -> 0.2 * sin (2 * pi * 220 * fromIntegral i / 16000))
-  A.pcmWav (voiceDir </> "voice.wav") 16000 [samples]
+  writeVoiceWav voiceDir 1.5
   writeFile (voiceDir </> "voice.neomusic") $ unlines
     [ "tempo 120"
     , "tuning 12 at C4"
@@ -190,6 +196,28 @@ voiceGroup = Group "NeoMusic voice runner, sung primitive, and phrase cache"
         assert (either (isInfixOf expected) (const False) plainResult)
         assetsResult === plainResult) results)
 
+  , ("a voice recording must be as long as its score describes", withTests 1 $ property $ do
+      results <- evalIO $ withSystemTempDirectory "neomusic-voice-length" $ \dir -> do
+        let voice = dir </> "voice"
+            path = dir </> "test.neomusic"
+        writeTinyVoiceFolder voice
+        writeFile path (unlines ["tempo 120", "tuning 12 at C4", "sound alto = sung \"voice\""
+                                , "instrument s = alto", "s: \"ah\" [0]"])
+        mapM (\seconds -> do
+          writeVoiceWav voice seconds
+          checked <- checkAssets [] path
+          loaded <- loadDocument [] path
+          pure (checked, () <$ loaded)) [1.5, 1.51, 3, 1.4]
+      let mismatch recorded = "voice.wav is " ++ recorded ++ " s long but voice.neomusic describes 1.500 s"
+          says expected = either (isInfixOf expected) (const False)
+      case results of
+        [exact, withinAFrame, long, short] -> do
+          -- Rendering loads a score as check --assets does, so both refuse the same folders.
+          mapM_ (\(checked, loaded) -> assert (isRight checked && isRight loaded)) [exact, withinAFrame]
+          assert (says (mismatch "3.000") (fst long) && says (mismatch "3.000") (snd long))
+          assert (says (mismatch "1.400") (fst short) && says (mismatch "1.400") (snd short))
+        _ -> failure)
+
   , ("prompt F0 spans the reference and preserves rests between lyric groups", withTests 1 $ property $ do
       ref <- evalIO (withSystemTempDirectory "neomusic-prompt" $ \dir -> do
         writeTinyVoiceFolder dir
@@ -232,10 +260,67 @@ voiceGroup = Group "NeoMusic voice runner, sung primitive, and phrase cache"
       case A.notes timeline of
         [note] -> do
           let loud u = A.contourAt (A.loudness note) u
-          loud 0.1 === 0
+          -- The note sounds from 0.125 to 0.375 s of this 0.5 s line, and fades in over
+          -- the 0.1 s before.
+          loud 0.04 === 0
+          assert (abs (loud 0.15 - loud 0.25 / 2) < 1e-6 && loud 0.25 > 1.9)
           loud 0.8 === 0
           assert (loud (0.25 + 1/32) > 1.9)
           assert (loud (0.25 + 3/32) < 0.01)
+        _ -> failure)
+
+  , ("the singer gets a lead-in, and the voice fades in just before each line", withTests 1 $ property $ do
+      -- At 0.5 s a beat the lines are written at 0, 1.5, 2.5 (straight after the one
+      -- before), 3.5 (its first note at 4.0), 5.0 (a 10 ms fade-in) and 6.0 s (a 5 s one).
+      let raw = unlines
+            [ "tempo 120", "tuning 12 at C4", "sound alto = sung \"voice\"", "instrument s = alto"
+            , "s: \"ah\" [0] _:2 level across 0.5 -> 1 [\"oh ah\" [2 4]] \"ah\" [0] _ \"mmm\" [_ 5] _"
+            , "  level across {0:0 1/50:1} [\"ah\" [7]] _ level across 0 -> 1 [\"ah\" [7:10]]" ]
+      result <- evalIO $ withSystemTempDirectory "neomusic-lead-in" $ \dir -> do
+        writeTinyVoiceFolder (dir </> "voice")
+        let path = dir </> "test.neomusic"
+        writeFile path raw
+        docRes <- loadDocument [] path
+        c <- defaultVoiceRunnerConfig
+        let cfg = c { vrcBackend = MockBackend, vrcCacheDir = dir </> "cache" }
+        tl <- either (pure . Left) (\d -> synthesizeTimeline cfg (performance d) (score d)) docRes
+        -- Read each recording before its folder goes: where it is, and how long it stays silent.
+        case tl of
+          Left e -> pure (Left e)
+          Right t -> Right <$> mapM (\n -> case A.sound n of
+            A.Sampled (SampleSet _ [r]) | [audio] <- recordingAudio (regionRecording r) -> do
+              quiet <- evaluate (VU.length (VU.takeWhile ((< 1e-3) . abs) audio))
+              pure (n, recordingPath (regionRecording r), recordingFrames (regionRecording r), quiet)
+            _ -> fail "a sung line should play one mono recording") (A.notes t)
+      sungLines <- evalEither result
+      let near a b = abs (a - b) < 1e-9
+          (ns, paths, frames, quiets) = unzip4 sungLines
+      annotateShow [(A.start n, A.duration n) | n <- ns]
+      assert (and (zipWith near (map A.start ns) [0, 1.4, 2.5, 3.5, 4.9, 5.9]))
+      assert (and (zipWith near (map A.duration ns) [0.5, 1.1, 0.5, 1, 0.6, 5.1]))
+      -- The recordings match, so every first note still sounds on its beat. A line that
+      -- already opens with a long enough rest gained none.
+      frames === [12000, 26400, 12000, 24000, 14400, 122400]
+      assert (and (zipWith (\quiet want -> abs (quiet - want) < 100) quiets [0, 2400, 0, 12000, 2400, 2400]))
+      case (ns, paths) of
+        ([first, second, third, fourth, fifth, sixth], [path0, _, path2, _, _, _]) -> do
+          let at n t = A.contourAt (A.loudness n) ((t - A.start n) / A.duration n)
+              level a b = abs (a - b) < 1e-6
+          assert (at first 0.01 > 0)
+          assert (at second 1.5 > 0 && level (at second 1.45) (at second 1.5 / 2))
+          -- One voice: straight after another line there is no time to fade in.
+          assert (level (at third 2.5) (at third 2.9) && at third 2.5 > 0)
+          -- A written rest is silent up to there too.
+          at fourth 3.89 === 0
+          assert (at fourth 4 > 0 && level (at fourth 3.95) (at fourth 4 / 2))
+          -- The line's own quick fade-in happens early. At the beat it would leave a hole.
+          let full = at fifth 5.2
+          assert (full > 0 && level (at fifth 4.95) (full / 2))
+          assert (all (level full . at fifth) [5, 5.005, 5.02])
+          -- A line that swells from silence is still written that way.
+          assert (at sixth 5.99 < 0.02 * full && level (at sixth 8.5) (full / 2))
+          -- The same words and notes are sung once, wherever they stand.
+          path0 === path2
         _ -> failure)
 
   , ("bundled english-demo reference voice.neomusic parses into 14 notes matching en_prompt.json", withTests 1 $ property $ do

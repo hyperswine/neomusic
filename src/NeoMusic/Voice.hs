@@ -17,6 +17,7 @@ import Data.Char (chr, isHexDigit, ord)
 import Data.List (intercalate, nub)
 import qualified Data.Map.Strict as M
 import Data.Ratio (denominator)
+import qualified Data.Vector.Unboxed as VU
 import qualified NeoMusic.Audio as A
 import NeoMusic.Language (Document (..), parseDocument)
 import NeoMusic.Recording (Recording (..), Region (..), SampleSet (..), readRecording)
@@ -102,6 +103,7 @@ data VoiceRunnerConfig = VoiceRunnerConfig
 -- | Extract every lyricked phrase from a score with its instrument name,
 -- performed onset in seconds, and 'VoicePhrase' ready for the singing runner.
 -- Tempo changes are baked into each note's performed duration in seconds.
+-- This is the line as written; 'synthesizeTimeline' adds the lead-in the singer needs.
 scorePhrases :: Performance -> Score -> Either String [(Name, Double, VoicePhrase)]
 scorePhrases perf sc = do
   validate perf sc
@@ -459,7 +461,8 @@ synthesizeTimeline cfg perf sc
           sungNotes <- forM sungPhrases $ \sp -> do
             let inst = instruments perf M.! spPart sp
                 pid = vpId (spPhrase sp)
-                lookupRec d = maybe (Left ("missing synthesized audio for phrase " ++ pid)) Right (M.lookup (d, pid) wavMap)
+                lookupRec d = maybe (Left ("missing synthesized audio for phrase " ++ pid))
+                  (Right . dropStart (spSkipSec sp)) (M.lookup (d, pid) wavMap)
             voice' <- substituteSung lookupRec (timbre inst)
             pure A.Note
               { A.start = spOnsetSec sp
@@ -477,11 +480,13 @@ synthesizeTimeline cfg perf sc
               }
           pure (baseTimeline { A.notes = nonSungNotes ++ sungNotes })
 
+-- | A sung line's place in the song, from where the voice can first be heard.
 data SungPhrasePlan = SungPhrasePlan
   { spPart :: Name
   , spDirs :: [FilePath]
   , spOnsetSec :: Double
   , spDurSec :: Double
+  , spSkipSec :: Double -- ^ Cut from the recording's start: the lead-in nobody hears.
   , spLoudness :: A.Contour
   , spPhrase :: VoicePhrase
   }
@@ -491,12 +496,72 @@ prepareSung perf sc = do
   baseTimeline <- render perf sc
   ls <- vocalLines (A.hasSung . timbre) perf sc
   let plans =
-        [ SungPhrasePlan part (sungDirs (timbre inst)) begin (end - begin)
-            (phraseLoudness begin end ns)
-            (buildVoicePhrase (part ++ "-" ++ show idx) False begin end ns)
+        [ SungPhrasePlan part (sungDirs (timbre inst)) start (end - start) (start - (begin - lead))
+            (phraseLoudness early start end ns) phrase
         | (idx, VocalLine part begin end ns) <- zip [0 :: Int ..] ls
-        , let inst = instruments perf M.! part ]
+        , let inst = instruments perf M.! part
+              (lead, phrase) = withLeadIn (buildVoicePhrase (part ++ "-" ++ show idx) False begin end ns)
+              firstNote = minimum [slotStart s | VocalNote _ _ _ s <- ns]
+              -- One voice sings one line at a time, so it waits for the line before to end.
+              free = maximum (0 : [ slotStart s + slotLength s
+                | VocalLine other _ _ earlier <- ls, other == part
+                , VocalNote _ _ _ s <- earlier, slotStart s < firstNote ])
+              early = max 0 (min fadeIn (firstNote - free))
+              start = min begin (firstNote - early) ]
   pure (baseTimeline, plans)
+
+-- | Seconds of silence the singer gets before a line's first word. Every example
+-- SoulX-Singer ships with opens with 0.13 to 0.31 s of it. Without any, the model
+-- starts the line at full voice and swallows its first consonant.
+leadIn :: Double
+leadIn = 0.24
+
+-- | Seconds before a line's first note over which the voice fades in, so a consonant
+-- can come just ahead of the beat. Of 318 sung words, 40 were misheard with the voice
+-- muted until the beat, 27 with this, and 26 with all of the lead-in heard, which
+-- also let some vowels start a sixth of a second early.
+fadeIn :: Double
+fadeIn = 0.1
+
+-- | A line with at least 'leadIn' of rest before its first word, and how much was
+-- added. Every line gets the same, whatever comes before it, so moving a line
+-- in the score doesn't make the singer sing it again.
+withLeadIn :: VoicePhrase -> (Double, VoicePhrase)
+withLeadIn phrase = (added, phrase
+  { vpNotes = [VoiceNote VoiceRest "" False 0 (opening + added) | opening + added > 0] ++ sung
+  , vpF0 = if null (vpF0 phrase) then [] else replicate frames 0 ++ vpF0 phrase })
+  where
+    (opening, sung) = case vpNotes phrase of
+      VoiceNote VoiceRest _ _ _ len : more -> (len, more)
+      notes -> (0, notes)
+    -- Whole frames, so the pitch curve stays on the model's 50 Hz grid.
+    frames = max 0 (ceiling ((leadIn - opening) * 50 - 1e-6)) :: Int
+    added = fromIntegral frames / 50
+
+-- | A note's level, faded in from this many seconds before the note. If the level itself
+-- opens with a short fade-in, that runs early too: at the beat it would leave a hole
+-- between a consonant and its vowel. The level then waits until the note has come as far.
+openEarly :: Double -> Double -> A.Contour -> A.Contour
+openEarly early len curve
+  | early <= 0 = curve
+  | otherwise = A.Breaks [(0, 0), (early / (early + len), 1)] A.:*. A.Warp ([segment 0 rise 0 risen | rise > 0]
+      ++ [segment rise (early + rise) risen waited, segment (early + rise) (early + len) waited 1]) curve
+  where
+    -- Where the level first peaks in the note's opening 50 ms: 0 unless it rises.
+    rise = negate (snd (maximum [ (A.contourAt curve (t / len), negate t)
+                                | ms <- [0 .. 50 :: Int], let t = fromIntegral ms / 1000, t <= len / 2 ]))
+    risen = rise / len
+    waited = risen + 1e-9 -- a clock can't stand still
+    segment from to a b = A.ClockSegment (from / (early + len)) (to / (early + len)) a b 0
+
+-- | A recording without its first seconds.
+dropStart :: Double -> Recording -> Recording
+dropStart seconds rec
+  | cut <= 0 = rec
+  | otherwise = rec
+      { recordingFrames = recordingFrames rec - cut
+      , recordingAudio = map (VU.drop cut) (recordingAudio rec) }
+  where cut = round (seconds * recordingRate rec) :: Int
 
 -- | Gaps in the performed notes become rests, including lag and short gates.
 -- Pitch and expression use the very same tempo-warped slots as ordinary notes.
@@ -532,10 +597,12 @@ buildVoicePhrase pid reference begin end ns = VoicePhrase
 
 -- Keep the original curves. Sampling a few points aliases vibrato-rate level
 -- changes, and interpolating between notes would bridge rests and velocity steps.
-phraseLoudness :: Double -> Double -> [VocalNote] -> A.Contour
-phraseLoudness begin end ns = A.Sections
-  [ (position (slotStart s), position (min next (slotStart s + slotLength s)), A.Flat (vel ev) A.:*. slotLoud s)
-  | (VocalNote ev _ _ s, next) <- zip ns nextStarts ]
+-- The first note's level starts this many seconds early.
+phraseLoudness :: Double -> Double -> Double -> [VocalNote] -> A.Contour
+phraseLoudness fade begin end ns = A.Sections
+  [ (position (slotStart s - early), position to, openEarly early (to - slotStart s) (A.Flat (vel ev) A.:*. slotLoud s))
+  | (VocalNote ev _ _ s, next, early) <- zip3 ns nextStarts (fade : repeat 0)
+  , let to = min next (slotStart s + slotLength s) ]
   where
     -- Adding a duration back to its start can round past the next onset.
     nextStarts = [slotStart s | VocalNote _ _ _ s <- drop 1 ns] ++ [end]

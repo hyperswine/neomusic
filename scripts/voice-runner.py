@@ -3,7 +3,7 @@
 
 Reads a JSON request describing a reference voice and one or more phrases,
 checks the content-addressed phrase cache first, and synthesizes only cache
-misses with deterministic seeding derived from each phrase's cache hash.
+misses, each seeded from a hash of what the score asks for.
 Prints a JSON response to stdout with the cached WAV path for every phrase.
 """
 import argparse
@@ -103,17 +103,25 @@ def phrase_cache_key(
     voice_prompt: dict,
     phrase: dict,
     device: str,
-    humanize_f0: bool = True,
+    pitch_curves: list = None,
 ) -> str:
+    """Hash everything that decides how a phrase sounds.
+
+    Without `pitch_curves` this is what the score asks for, which seeds the phrase:
+    changing how curves are shaped then keeps the same take, so two settings can be
+    compared. Melody control also sings from the shaped curves of the phrase and of
+    the reference voice, so its cache key covers both. Score control ignores them.
+    """
     payload = {
         "engine_version": engine_version,
         "weights": weights_fp,
         "device": device,
-        "humanize_f0": bool(humanize_f0),
         "voice_wav_sha256": voice_wav_hash,
         "voice_prompt": canonical_phrase(voice_prompt),
         "phrase": canonical_phrase(phrase),
     }
+    if pitch_curves is not None:
+        payload["pitch_curves"] = [[round(float(x), 4) for x in curve] for curve in pitch_curves]
     encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -286,6 +294,14 @@ def extract_prompt_f0(voice_wav: Path, fallback_prompt: dict) -> dict:
     `pyworld` if installed in the SoulX venv. Falls back cleanly to
     `prompt_with_f0(fallback_prompt)` when neither is available.
     """
+    from_score = prompt_with_f0(fallback_prompt)
+
+    def on_score_frames(f0) -> dict:
+        # SoulX cuts the reference to its pitch curve's length, in score control too,
+        # so keep the score's frame count whichever way the pitch was read.
+        frames = len(from_score.get("f0", [])) or len(f0)
+        return {**fallback_prompt, "f0": ([float(x) for x in f0] + [0.0] * frames)[:frames]}
+
     sidecars = [
         voice_wav.with_name(voice_wav.name + ".f0.npy"),
         voice_wav.with_name(voice_wav.stem + "_f0.npy"),
@@ -296,7 +312,7 @@ def extract_prompt_f0(voice_wav: Path, fallback_prompt: dict) -> dict:
                 import numpy as np
                 arr = np.load(str(sc)).astype(float).flatten()
                 if len(arr) > 0 and any(x > 0.0 for x in arr):
-                    return {**fallback_prompt, "f0": [float(x) for x in arr]}
+                    return on_score_frames(arr)
             except Exception:
                 pass
 
@@ -314,11 +330,11 @@ def extract_prompt_f0(voice_wav: Path, fallback_prompt: dict) -> dict:
         f0_pw = pw.stonemask(audio, f0_pw, t, SAMPLE_RATE)
         f0_vals = [float(x) if (math.isfinite(x) and x > 0.0) else 0.0 for x in f0_pw]
         if any(x > 0.0 for x in f0_vals):
-            return {**fallback_prompt, "f0": f0_vals}
+            return on_score_frames(f0_vals)
     except Exception:
         pass
 
-    return prompt_with_f0(fallback_prompt)
+    return from_score
 
 
 def phrase_to_soulx_meta(phrase: dict, g2p_fn, index: str = "phrase", start_ms: int = 0) -> dict:
@@ -510,9 +526,12 @@ def synthesize_soulx_batch(
     voice_wav: Path,
     voice_prompt: dict,
     misses: list,
-    humanize_f0: bool = True,
 ) -> None:
-    """Load SoulX-Singer once and synthesize every cache-miss phrase deterministically."""
+    """Load SoulX-Singer once and synthesize every cache-miss phrase deterministically.
+
+    `voice_prompt` and each phrase carry the pitch curves to sing from, as `run_request`
+    keyed them.
+    """
     maybe_reexec_venv(paths["venv_python"])
 
     repo_str = str(paths["repo"])
@@ -541,8 +560,7 @@ def synthesize_soulx_batch(
         device=device,
     )
     g2p = G2p()
-    prompt_entry = extract_prompt_f0(voice_wav, voice_prompt) if humanize_f0 else prompt_with_f0(voice_prompt)
-    prompt_meta = phrase_to_soulx_meta(prompt_entry, g2p, index="prompt")
+    prompt_meta = phrase_to_soulx_meta(voice_prompt, g2p, index="prompt")
     infer_prompt_data = data_processor.process(prompt_meta, str(voice_wav))
 
     for item in misses:
@@ -557,11 +575,7 @@ def synthesize_soulx_batch(
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(seed)
 
-        effective_phrase = phrase
-        if humanize_f0 and control == "melody" and phrase.get("f0"):
-            effective_phrase = {**phrase, "f0": humanize_f0_contour(phrase["f0"], seed=seed)}
-
-        target_meta = phrase_to_soulx_meta(effective_phrase, g2p, index=phrase.get("id", "phrase"))
+        target_meta = phrase_to_soulx_meta(phrase, g2p, index=phrase.get("id", "phrase"))
         infer_target_data = data_processor.process(target_meta, None)
         infer_data = {"prompt": infer_prompt_data, "target": infer_target_data}
         # SoulX silently replaces BOTH contours with zeros if either is absent.
@@ -638,12 +652,23 @@ def run_request(
     voice_wav_hash = file_sha256(voice_wav)
     cache_dir.mkdir(parents=True, exist_ok=True)
 
+    # Read the voice's pitch before any key is made: a reading that fails or changes
+    # must not be cached under the same key as one that worked.
+    reference = voice_prompt
+    if any(phrase.get("control") == "melody" for phrase in phrases):
+        reference = extract_prompt_f0(voice_wav, voice_prompt) if humanize_f0 else prompt_with_f0(voice_prompt)
+
     planned = []
     misses = []
     for idx, phrase in enumerate(phrases):
         pid = phrase.get("id", f"phrase-{idx}")
-        h = phrase_cache_key(ENGINE_VERSION, weights_fp, voice_wav_hash, voice_prompt, phrase, device, humanize_f0=humanize_f0)
+        key_parts = (ENGINE_VERSION, weights_fp, voice_wav_hash, voice_prompt, phrase, device)
+        h = phrase_cache_key(*key_parts)
         seed = seed_from_hash(h)
+        if phrase.get("control") == "melody":
+            if humanize_f0 and phrase.get("f0"):
+                phrase = {**phrase, "f0": humanize_f0_contour(phrase["f0"], seed=seed)}
+            h = phrase_cache_key(*key_parts, pitch_curves=[phrase.get("f0", []), reference.get("f0", [])])
         cache_path = cache_dir / f"{h}.wav"
         cached = cache_path.is_file() and cache_path.stat().st_size > 44
         entry = {
@@ -662,12 +687,9 @@ def run_request(
     if misses:
         if backend == "mock":
             for item in misses:
-                effective_phrase = item["phrase"]
-                if humanize_f0 and effective_phrase.get("control") == "melody" and effective_phrase.get("f0"):
-                    effective_phrase = {**effective_phrase, "f0": humanize_f0_contour(effective_phrase["f0"], seed=item["seed"])}
-                synthesize_mock(effective_phrase, item["seed"], item["cache_path"])
+                synthesize_mock(item["phrase"], item["seed"], item["cache_path"])
         else:
-            synthesize_soulx_batch(paths, device, voice_wav, voice_prompt, misses, humanize_f0=humanize_f0)
+            synthesize_soulx_batch(paths, device, voice_wav, reference, misses)
 
     results = []
     for item in planned:
