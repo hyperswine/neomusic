@@ -1258,6 +1258,72 @@ scoreGroup = Group "NeoMusic score and views"
         actual <- evalEither (engrave (performance doc) (sheetView doc) (score doc))
         expected <- evalIO (readFile ("test/golden/neomusic/"++name++".ly"))
         actual === expected) ["scale","twinkle","voices","ties","tempo","curves","cents"])
+  , ("lyrics: parsing, validation, transforms and views", withTests 1 $ property $ do
+      -- parseLyrics splits words at spaces and hyphens, and tracks holds.
+      let phraseText = "ooh_ ahh__ the tree line in the morn-ing mmm"
+      parsed <- evalEither (parseLyrics phraseText)
+      parsed ===
+        [ Syllable "ooh" False, Hold
+        , Syllable "ahh" False, Hold, Hold
+        , Syllable "the" False, Syllable "tree" False, Syllable "line" False
+        , Syllable "in" False, Syllable "the" False
+        , Syllable "morn" True, Syllable "ing" False
+        , Syllable "mmm" False ]
+      parseLyrics "ooh _ _" === Right [Syllable "ooh" False, Hold, Hold]
+      parseLyrics "wa-ter-fall" === Right [Syllable "wa" True, Syllable "ter" True, Syllable "fall" False]
+      mapM_ (assert . isLeft . parseLyrics) ["", "   ", "_ a", "-a", "a-", "a--b", "a_b"]
+      -- Exact proposal example parses and attaches to all 13 pitched notes.
+      let proposal = header ++ "right: \"" ++ phraseText ++ "\" [7:2 9 12 11 9:2 7:1/2 9:1/2 11 9:1/2 7:1/2 4 4:2 2:2]\n"
+      doc <- evalEither (parseDocument proposal)
+      (_, withLy) <- evalEither (flattenLyrics (score doc))
+      [ly | (_, Just ly) <- withLy] === parsed
+      -- Rests take nothing; chords take one syllable.
+      restDoc <- evalEither (parseDocument (header ++ "right: \"la la\" [0 _ (2 6)]\n"))
+      (_, restLy) <- evalEither (flattenLyrics (score restDoc))
+      map snd restLy === [Just (Syllable "la" False), Nothing, Just (Syllable "la" False)]
+      -- Transforms: stretch, transpose, and retrograde keep lyrics aligned.
+      transDoc <- evalEither (parseDocument (header ++ "right: stretch 2 [\"ooh_ la\" [0 2 4] + 5]\n"))
+      (_, transLy) <- evalEither (flattenLyrics (score transDoc))
+      map snd transLy === [Just (Syllable "ooh" False), Just Hold, Just (Syllable "la" False)]
+      revDoc <- evalEither (parseDocument (header ++ "right: rev [\"ooh_ la\" [0 2 4]]\n"))
+      (_, revLy) <- evalEither (flattenLyrics (score revDoc))
+      map snd revLy === [Just (Syllable "la" False), Just (Syllable "ooh" False), Just Hold]
+      let rawLy = Lyrics [Syllable "ooh" False, Hold, Syllable "la" False] (Line "right" (n 0 <> n 2 <> n 4))
+      reverseScore (reverseScore rawLy) === rawLy
+      -- Count mismatches and malformed/nested lyrics fail naming part and bar.
+      parseDocument (header ++ "right: _:4 \"la la\" [0 2 4]\n")
+        === Left "right, bar 2: 2 syllables and holds for 3 notes"
+      parseDocument (header ++ "meter 3\nright: _:3 \"la la la\" [0 2]\n")
+        === Left "right, bar 2: 3 syllables and holds for 2 notes"
+      assert (isLeft (parseDocument (header ++ "right: \"la\" [\"la\" [0]]\n")))
+      assert (isLeft (parseDocument (header ++ "right: \"a--b\" [0 2]\n")))
+      -- Staff (LilyPond): named Voice + Lyrics with --, __, _, and \skip 1.
+      sheet <- evalEither (engrave (performance doc) ((sheetView doc) {numbers = False}) (score doc))
+      assert (all (`isInfixOf` sheet)
+        [ "\\new Voice = \"treble-1\""
+        , "\\new Lyrics \\lyricsto \"treble-1\""
+        , "\"ooh\" __ _ \"ahh\" __ _ _ \"the\" \"tree\" \"line\" \"in\" \"the\" \"morn\" -- \"ing\" \"mmm\"" ])
+      partial <- evalEither (parseDocument (header ++ "right: 0 \"la\" [2] 4\n"))
+      partialSheet <- evalEither (engrave (performance partial) ((sheetView partial) {numbers = False}) (score partial))
+      assert ("\\skip 1 \"la\" \\skip 1" `isInfixOf` partialSheet)
+      -- MIDI: SMF lyric meta events (0xff 0x05) at note onsets, skipping holds, once per chord, UTF-8.
+      midBytes <- BL.toStrict <$> evalEither (midi (performance doc) (score doc))
+      let meta s = BS.pack ([0xff, 0x05, fromIntegral (length s)] ++ map (fromIntegral . fromEnum) s)
+      assert (all (`BS.isInfixOf` midBytes) [meta "ooh", meta "ahh", meta "morn-", meta "ing", meta "mmm"])
+      assert (not (meta "_" `BS.isInfixOf` midBytes))
+      chordMid <- BL.toStrict <$> evalEither (midi (performance restDoc) (score restDoc))
+      let countBS needle hay = length [() | i <- [0 .. BS.length hay - BS.length needle], BS.take (BS.length needle) (BS.drop i hay) == needle]
+      countBS (meta "la") chordMid === 2
+      utfDoc <- evalEither (parseDocument (header ++ "right: \"caf\xe9\" [0]\n"))
+      utfMid <- BL.toStrict <$> evalEither (midi (performance utfDoc) (score utfDoc))
+      assert (BS.pack [0xff, 0x05, 5, 0x63, 0x61, 0x66, 0xc3, 0xa9] `BS.isInfixOf` utfMid)
+      -- Numeric & HTML views: aligned lyric row under lyricked lanes.
+      numText <- evalEither (numeric plain (score restDoc))
+      numText === "right: 0  _ (2 6)\n       la   la\n"
+      numProp <- evalEither (numeric plain (score doc))
+      assert (all (`isInfixOf` numProp) ["ooh", "ahh", "morn-", "ing", "mmm"])
+      htmlOut <- evalEither (numericHtml plain (performance doc) (score doc))
+      assert (all (`isInfixOf` htmlOut) ["<span class=\"lyric\">ooh</span>", "<span class=\"lyric\">morn-</span>", "<span class=\"lyric\">_</span>"]))
   ]
 
 -- | Replace the first occurrence of a substring.

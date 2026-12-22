@@ -2,9 +2,10 @@
 module NeoMusic.Midi (midi, midiPitch, tempoChanges) where
 
 import Control.Monad (unless)
-import Data.Bits ((.|.))
+import Data.Bits ((.&.), (.|.), shiftR)
 import qualified Data.ByteString.Lazy as BL
 import Data.ByteString.Builder
+import Data.Char (ord)
 import Data.List (nub, nubBy, sortOn)
 import qualified Data.Map.Strict as M
 import Data.Ratio (denominator, numerator)
@@ -25,10 +26,11 @@ midiPitch t (P.Step x) = do
 midi :: Performance -> Score -> Either String BL.ByteString
 midi perf score = do
   validate perf score
-  (total,es) <- flatten score
+  (total,esWithLyrics) <- flattenLyrics score
+  let es = map fst esWithLyrics
   -- A choked note ends where the note that ends it starts.
   chokedAt <- chokeOnsets perf score es
-  let tagged = zip es chokedAt
+  let tagged = zipWith (\(e, ml) c -> (e, c, ml)) esWithLyrics chokedAt
       names = nub [instrument e | e <- es]
       -- A note sounds until onset + dur * gate, which may pass the score's end.
       release e = onset e + dur (event e) * gate (event e)
@@ -64,7 +66,7 @@ midi perf score = do
         Unpitched -> Left "unpitched instruments need an explicit MIDI percussion mapping"
         Percussion _ -> pure []
         Pitched -> do
-          notes <- concat <$> mapM (convert lagOf i) [pair | pair@(e, _) <- es, instrument e == name]
+          notes <- concat <$> mapM (convert lagOf i) [item | item@(e, _, _) <- es, instrument e == name]
           -- A separate channel prevents one unison's note-off cutting another
           -- short, and pitch bend and expression act on a whole channel, so a
           -- curved note shares its channel only with notes that overlap it under
@@ -74,8 +76,8 @@ midi perf score = do
       i <- maybe (Left "missing instrument") Right (M.lookup name (instruments perf))
       case pitchIdentity i of
         Percussion key -> pure
-          [ MidiNote on (ended lagOf e c) key (max 1 (round (127 * vel (event e)))) (event e)
-          | (e, c) <- es, instrument e == name, not (null (pitches (event e))), vel (event e) > 0
+          [ MidiNote on (ended lagOf e c) key (max 1 (round (127 * vel (event e)))) (event e) ml
+          | (e, c, ml) <- es, instrument e == name, not (null (pitches (event e))), vel (event e) > 0
           , let on = onset e + lagOf e ]
         _ -> pure []
     -- A note ends at its own release, lag included, or where a note of an
@@ -89,7 +91,7 @@ midi perf score = do
       in n0 {noteOff = max (noteOn n0) off} : retrigger more
     makeDrumTrack ticks total notes =
       let events = sortOn (\(t,priority,_) -> (t,priority)) $ concat
-            [ [(ticks (noteOn n),3::Int,[0x99,noteKey n,noteVel n]), (ticks (noteOff n),0,[0x89,noteKey n,0])]
+            [ lyricEvent ticks n ++ [(ticks (noteOn n),3::Int,[0x99,noteKey n,noteVel n]), (ticks (noteOff n),0,[0x89,noteKey n,0])]
             | n <- notes ]
       in track (ticks total) ((0,[0xc9,0]) : [(t,bytes) | (t,_,bytes) <- events])
     place [] n0 = [[n0]]
@@ -102,9 +104,9 @@ midi perf score = do
       let bendRange = maximum (0 : [ceiling (maximum (0 : map abs (bendSamples n))) | n <- notes, curved n]) :: Integer
       unless (bendRange <= 127) (Left "a bend exceeds the MIDI pitch-bend range of 127 semitones")
       let range = max 1 bendRange
-          -- At one tick: note-offs, then resets, then curve samples, then note-ons.
+          -- At one tick: note-offs, then resets, then curve/lyric events, then note-ons.
           events = sortOn (\(t,priority,_) -> (t,priority)) $ concat
-            ([ [(ticks (noteOn n),3::Int,[0x90+channel,noteKey n,noteVel n]), (ticks (noteOff n),0,[0x80+channel,noteKey n,0])]
+            ([ lyricEvent ticks n ++ [(ticks (noteOn n),3::Int,[0x90+channel,noteKey n,noteVel n]), (ticks (noteOff n),0,[0x80+channel,noteKey n,0])]
              | n <- notes ]
              -- Notes sharing a channel share their curves: emit each once.
              ++ [curveEvents ticks channel range n | n <- nubBy sameCurves (filter curved notes)])
@@ -130,16 +132,19 @@ midi perf score = do
           thd (_, _, x) = x
           resets = [(ticks (noteOff n), 1, [0xe0+channel, 0, 64]), (ticks (noteOff n), 1, [0xb0+channel, 11, 127])]
       in dedupe bendsAt ++ (if varyingLevel n == Const 1 then [] else dedupe exprAt) ++ resets
-    convert lagOf i (e, c) = do
+    lyricEvent ticks n = case noteLyric n of
+      Just (Syllable txt hyph) -> [(ticks (noteOn n), 2 :: Int, lyricMetaEvent txt hyph)]
+      _ -> []
+    convert lagOf i (e, c, ml) = do
       ps <- mapM (midiPitch (tuning i)) (pitches (event e))
       let on = onset e + lagOf e
-      pure [ MidiNote on (ended lagOf e c) p (max 1 (round (127 * vel (event e)))) (event e)
-           | p <- ps, vel (event e) > 0]
+      pure [ MidiNote on (ended lagOf e c) p (max 1 (round (127 * vel (event e)))) (event e) ly
+           | (p, ly) <- zip ps (ml : repeat Nothing), vel (event e) > 0]
 
 -- | One sounding note on its way into a track.
 data MidiNote = MidiNote
   { noteOn :: Rational, noteOff :: Rational, noteKey :: Int, noteVel :: Int
-  , noteEvent :: Event }
+  , noteEvent :: Event, noteLyric :: Maybe Lyric }
 
 -- | Any pitch signal (a constant offset is a constant bend) or a varying level
 -- needs a channel of its own.
@@ -217,13 +222,29 @@ track end events = do
       (previous,chunks) <- acc
       delta <- vlq (at-previous)
       pure (at,(delta <> foldMap (word8 . fromIntegral) bytes):chunks)
+lyricMetaEvent :: String -> Bool -> [Int]
+lyricMetaEvent txt hyph =
+  let bs = utf8Bytes (txt ++ if hyph then "-" else "")
+  in [0xff, 0x05] ++ vlqBytes (fromIntegral (length bs)) ++ bs
+
+utf8Bytes :: String -> [Int]
+utf8Bytes = concatMap encodeChar
+  where
+    encodeChar ch =
+      let c = ord ch
+      in if c < 0x80 then [c]
+         else if c < 0x800 then [0xc0 .|. (c `shiftR` 6), 0x80 .|. (c .&. 0x3f)]
+         else if c < 0x10000 then [0xe0 .|. (c `shiftR` 12), 0x80 .|. ((c `shiftR` 6) .&. 0x3f), 0x80 .|. (c .&. 0x3f)]
+         else [0xf0 .|. (c `shiftR` 18), 0x80 .|. ((c `shiftR` 12) .&. 0x3f), 0x80 .|. ((c `shiftR` 6) .&. 0x3f), 0x80 .|. (c .&. 0x3f)]
+
+vlqBytes :: Integer -> [Int]
+vlqBytes x = case reverse (digits x) of
+  [] -> [0]
+  xs -> zipWith (\i b -> if i < length xs-1 then b .|. 128 else b) [0..] xs
+  where
+    digits n = fromInteger (n `mod` 128) : if n < 128 then [] else digits (n `div` 128)
+
 vlq :: Integer -> Either String Builder
 vlq value
   | value < 0 || value > 268435455 = Left "MIDI delta time exceeds 28-bit range"
-  | otherwise = Right (foldMap (word8 . fromIntegral) (encode value))
-  where
-    encode :: Integer -> [Int]
-    encode x = case reverse (digits x) of
-      [] -> [0]
-      xs -> zipWith (\i b -> if i < length xs-1 then b .|. 128 else b) [0..] xs
-    digits x = fromInteger (x `mod` 128) : if x < 128 then [] else digits (x `div` 128)
+  | otherwise = Right (foldMap (word8 . fromIntegral) (vlqBytes value))

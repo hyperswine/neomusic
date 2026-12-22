@@ -64,24 +64,44 @@ engrave = engraveWith defaultStaffOptions
 engraveWith :: StaffOptions -> Performance -> SheetView -> Score -> Either String String
 engraveWith options perf view score = do
   es <- sheetEvents perf view score
-  (total, _) <- flatten score
+  (total, _) <- flattenLyrics score
   keyName <- maybe (Left "unsupported major key hint") Right (M.lookup (key view) keys)
   let staff name clef = do
-        -- Each event carries its instrument beside its staff, for dynamics.
-        let tagged = zipWith (\b (s, t, d, ps, ev) -> ((s, instrument b), t, d, ps, ev)) flattened es
-            voices = separate (sortOn (\(_, t, _, _, _) -> t) [e | e@((s, _), _, _, ps, _) <- tagged, s == name, not (null ps)])
+        -- Each event carries its instrument and optional lyric beside its staff.
+        let tagged = zipWith (\(b, ml) (s, t, d, ps, ev) -> ((s, instrument b, ml), t, d, ps, ev)) flattenedWithLyrics es
+            voices = separate (sortOn (\(_, t, _, _, _) -> t) [e | e@((s, _, _), _, _, ps, _) <- tagged, s == name, not (null ps)])
             -- An instrument that never sets strength plays at the default 1; it gets no marks.
-            quiet = nub [i | ((s, i), _, _, _, _) <- tagged, s == name] \\ nub [i | ((s, i), _, _, ps, ev) <- tagged, s == name, not (null ps), abs (attack ev - 1) > 1e-9]
+            quiet = nub [i | ((s, i, _), _, _, _, _) <- tagged, s == name] \\ nub [i | ((s, i, _), _, _, ps, ev) <- tagged, s == name, not (null ps), abs (attack ev - 1) > 1e-9]
             -- As in a piano reduction, a staff's dynamic in a bar is that of its
             -- strongest attack there, over every instrument that sets one:
             -- softer notes inside a figure or under a melody are phrasing, not
             -- changes of dynamic. Notes in a cresc. or dim. don't count: that
             -- is marked from where it starts.
-            levels = M.map dynamicOf (M.fromListWith max [(barOf t, attack ev) | ((s, i), t, _, ps, ev) <- tagged, s == name, not (null ps), i `notElem` quiet, not (swells ev)])
+            levels = M.map dynamicOf (M.fromListWith max [(barOf t, attack ev) | ((s, i, _), t, _, ps, ev) <- tagged, s == name, not (null ps), i `notElem` quiet, not (swells ev)])
+            voiceLyrics v = [ml | ((_, _, ml), _, _, _, _) <- v]
+            hasLyrics = any (any (/= Nothing) . voiceLyrics) voices
         -- Gaps in secondary voices are invisible spacers, as LilyPond expects.
         content <- case voices of
           [] -> pure [emitRest 0 total]
-          main : _ -> sequence (zipWith (\i v -> emitVoice total (if i == (0 :: Int) then "r" else "s") quiet levels (if i == 0 then [] else [barOf t | ((_, who), t, _, _, _) <- main, who `notElem` quiet]) v) [0 ..] voices)
+          main : _ -> sequence (zipWith (\i v -> emitVoice total (if i == (0 :: Int) then "r" else "s") quiet levels (if i == 0 then [] else [barOf t | ((_, who, _), t, _, _, _) <- main, who `notElem` quiet]) v) [0 ..] voices)
+        let bodyBlock
+              | not hasLyrics =
+                  "    << " ++ intercalate " \\\\ " ["{ " ++ v ++ " }" | v <- content] ++ " >>\n"
+              | otherwise =
+                  let multi = length voices > 1
+                      voiceDir i
+                        | not multi = ""
+                        | i == (0 :: Int) = "\\voiceOne "
+                        | i == 1 = "\\voiceTwo "
+                        | i == 2 = "\\voiceThree "
+                        | otherwise = "\\voiceFour "
+                      entries = concat
+                        [ let vName = clef ++ "-" ++ show (i + 1)
+                              ls = voiceLyrics lane
+                          in ["\\new Voice = \"" ++ vName ++ "\" { " ++ voiceDir i ++ body ++ " }"]
+                             ++ ["\\new Lyrics \\lyricsto \"" ++ vName ++ "\" { " ++ emitLyrics ls ++ " }" | any (/= Nothing) ls]
+                        | (i, lane, body) <- zip3 [0 :: Int ..] voices content ]
+                  in "    <<\n      " ++ intercalate "\n      " entries ++ "\n    >>\n"
         pure $ "  \\new Staff { \\clef "
               ++ clef
               ++ " \\time "
@@ -90,9 +110,8 @@ engraveWith options perf view score = do
               ++ keyName
               ++ " \\major\n"
               ++ (if null marks then "    " ++ metronome (bpm perf) ++ "\n" else "")
-              ++ "    << "
-              ++ intercalate " \\\\ " ["{ " ++ v ++ " }" | v <- content]
-              ++ " >>\n  }\n"
+              ++ bodyBlock
+              ++ "  }\n"
       -- Tempo marks live on a spacer line between the staves, so they never
       -- split the notes; LilyPond prints them above the system.
       tempoLine = if null marks then "" else "  \\new Dynamics { " ++ spacers 0 marks ++ "}\n"
@@ -139,7 +158,8 @@ engraveWith options perf view score = do
       | otherwise = "\\tempo \"" ++ show speed ++ " BPM\""
     -- Only reached after sheetEvents succeeded in the do block above.
     events = either (const []) id (sheetEvents perf view score)
-    flattened = either (const []) snd (flatten score)
+    flattenedWithLyrics = either (const []) snd (flattenLyrics score)
+    flattened = map fst flattenedWithLyrics
     keyName' z = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"] !! (z `mod` 12) ++ show (z `div` 12 - 1)
     nodes = [node | node@(_, len, _) <- tempoNodes score, len > 0]
     pitchedOnsets = nub (sort [t | (_, t, _, ps, _) <- events, not (null ps)])
@@ -218,7 +238,7 @@ engraveWith options perf view score = do
       where
         -- shown: the dynamic last written in this voice.
         segments at _ _ [] = [(at, total - at, [], ("", "")) | total > at]
-        segments at previous shown (((_, name), t, d, ps, ev) : xs) =
+        segments at previous shown (((_, name, _), t, d, ps, ev) : xs) =
           let swelling = continuing previous ev
               letter = if swells ev then dynamicOf (attack ev) else M.findWithDefault (dynamicOf (attack ev)) (barOf t) levels
               -- Mark the first note and each change, but not inside a marked
@@ -407,6 +427,22 @@ engraveWith options perf view score = do
       | otherwise = 1
 
 -- Greedy interval partition: each lane is monophonic; chord events stay intact.
+emitLyrics :: [Maybe Lyric] -> String
+emitLyrics = unwords . go
+  where
+    go [] = []
+    go (Nothing : xs) = "\\skip 1" : go xs
+    go (Just Hold : xs) = "_" : go xs
+    go (Just (Syllable txt hyph) : xs) =
+      let (holds, rest') = span (== Just Hold) xs
+          tok = quoteLyric txt
+          mid
+            | hyph = "--" : replicate (length holds) "_"
+            | not (null holds) = "__" : replicate (length holds) "_"
+            | otherwise = []
+      in tok : mid ++ go rest'
+    quoteLyric s = "\"" ++ concatMap (\c -> if c == '"' || c == '\\' then ['\\', c] else [c]) s ++ "\""
+
 separate :: [(a, Rational, Rational, [Int], Event)] -> [[(a, Rational, Rational, [Int], Event)]]
 separate = foldl insert []
   where

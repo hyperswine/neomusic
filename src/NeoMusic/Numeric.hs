@@ -55,21 +55,52 @@ numericLanes score = do
         go at [] = hush (total - at)
         go at (e : es) = hush (onset e - at) ++ [event e] ++ go (onset e + dur (event e)) es
 
--- | A cell is a voice's event or a tempo-lane annotation.
-data Cell = EventCell Event | MarkCell String
+numericLanesWithLyrics :: Score -> Either String [(Name, [(Event, Maybe Lyric)])]
+numericLanesWithLyrics score = do
+  (total, es) <- flattenLyrics score
+  let names = nub (map (instrument . fst) es)
+      lanes name =
+        let groups = foldl place [] (sortOn (onset . fst) [item | item@(e, _) <- es, instrument e == name])
+         in [ (name ++ if length groups > 1 then " / " ++ show i else "", fill total group)
+              | (i, group) <- zip [1 :: Int ..] groups
+            ]
+  pure (if null es then [("silence", [(e, Nothing) | e <- hush total])] else concatMap lanes names)
+  where
+    place [] item = [[item]]
+    place (lane : lanes) item@(e, _) = case reverse lane of
+      (previous, _) : _ | onset previous + dur (event previous) <= onset e -> (lane ++ [item]) : lanes
+      _ -> lane : place lanes item
+    fill total = go 0
+      where
+        go at [] = [(e, Nothing) | e <- hush (total - at)]
+        go at ((e, ml) : es) = [(r, Nothing) | r <- hush (onset e - at)] ++ [(event e, ml)] ++ go (onset e + dur (event e)) es
+
+-- | A cell is a voice's event, a tempo-lane annotation, or a lyric token.
+data Cell = EventCell Event | MarkCell String | LyricCell Lyric
+
+lyricText :: Lyric -> String
+lyricText (Syllable t True) = t ++ "-"
+lyricText (Syllable t False) = t
+lyricText Hold = "_"
 
 -- | One column per distinct onset across all lanes, plus every tempo change's
 -- start and end; a lane has a cell in a column only if something starts there.
 -- The tempo lane comes first and only when the score has tempo changes.
 layout :: NumericView -> Score -> Either String [(Name, [Maybe Cell])]
 layout view score = do
-  lanes <- map (fmap (map (visible view))) <$> numericLanes score
+  lanes <- map (fmap (map (\(e, ml) -> (visible view e, ml)))) <$> numericLanesWithLyrics score
   marks <- tempoMarks score
-  let starts phrase = M.fromList (zip (scanl (+) 0 (map dur phrase)) phrase)
+  let starts items = M.fromList (zip (scanl (+) 0 (map (dur . fst) items)) items)
       columns = nub (sort (concatMap (M.keys . starts . snd) lanes ++ map fst marks))
       markAt = M.fromList marks
       tempoRow = [("tempo", map (fmap MarkCell . (`M.lookup` markAt)) columns) | not (null marks)]
-  pure (tempoRow ++ [(name, map (fmap EventCell . (`M.lookup` starts phrase)) columns) | (name, phrase) <- lanes])
+      laneRows (name, items) =
+        let at = starts items
+            evRow = (name, map (fmap (EventCell . fst) . (`M.lookup` at)) columns)
+            lyCells = map ((\m -> m >>= snd >>= Just . LyricCell) . (`M.lookup` at)) columns
+            hasLyrics = any (\c -> case c of Just _ -> True; Nothing -> False) lyCells
+        in evRow : [("", lyCells) | hasLyrics]
+  pure (tempoRow ++ concatMap laneRows lanes)
 
 -- | Tempo annotations by written beat, as source-like text: a shape where it
 -- starts, and where it ends "a tempo" (or "straight" after swing) unless an
@@ -116,6 +147,7 @@ cellText :: Maybe Cell -> String
 cellText Nothing = ""
 cellText (Just (EventCell e)) = eventText e
 cellText (Just (MarkCell m)) = m
+cellText (Just (LyricCell l)) = lyricText l
 
 columnWidths :: [(Name, [Maybe Cell])] -> [Int]
 columnWidths rows = case rows of
@@ -124,20 +156,27 @@ columnWidths rows = case rows of
 
 textSystem :: [(Name, [Maybe Cell])] -> [Int] -> [Int] -> [String]
 textSystem rows widths columns =
-  [ trimEnd (pad labelWidth (name ++ ":") ++ " " ++ unwords [pad (widths !! i) (cellText (cells !! i)) | i <- columns])
+  [ trimEnd (pad labelWidth (label name) ++ " " ++ unwords [pad (widths !! i) (cellText (cells !! i)) | i <- columns])
     | (name, cells) <- shownRows rows columns
   ]
   where
-    labelWidth = maximum (0 : [length name + 1 | (name, _) <- rows])
+    label name = if null name then "" else name ++ ":"
+    labelWidth = maximum (0 : [length (label name) | (name, _) <- rows])
     pad k s = s ++ replicate (k - length s) ' '
     trimEnd = reverse . dropWhile (== ' ') . reverse
 
--- | The tempo lane is only printed in systems where something changes.
+-- | The tempo lane and lyric rows are only printed in systems where they have content.
 shownRows :: [(Name, [Maybe Cell])] -> [Int] -> [(Name, [Maybe Cell])]
-shownRows rows columns = [row | row@(name, cells) <- rows, not (isTempo name cells)]
-  where isTempo name cells = name == "tempo" && all (\i -> null (cellText (cells !! i))) columns && any isMark cells
-        isMark (Just (MarkCell _)) = True
-        isMark _ = False
+shownRows rows columns = [row | row@(name, cells) <- rows, not (hidden name cells)]
+  where
+    emptyInSystem cells = all (\i -> null (cellText (cells !! i))) columns
+    hidden name cells =
+      (name == "tempo" && emptyInSystem cells && any isMark cells)
+      || (null name && emptyInSystem cells && any isLyric cells)
+    isMark (Just (MarkCell _)) = True
+    isMark _ = False
+    isLyric (Just (LyricCell _)) = True
+    isLyric _ = False
 
 -- | Aligned lanes on unbounded lines, without a legend.
 numeric :: NumericView -> Score -> Either String String
@@ -308,6 +347,7 @@ numericHtml view perf score = do
       ++ ".lane{font-size:14px;color:var(--muted);align-self:center;white-space:nowrap}"
       ++ ".event{justify-self:start;display:inline-flex;align-items:flex-start;flex-direction:column;gap:10px;font:24px ui-monospace,monospace;white-space:nowrap}"
       ++ ".mark{justify-self:start;align-self:end;font-size:14px;font-style:italic;color:var(--muted);white-space:nowrap}"
+      ++ ".lyric{justify-self:start;align-self:start;font-size:15px;color:var(--muted);white-space:nowrap;margin-top:-8px}"
       ++ ".bar{width:24px;height:4px;border-top:2px solid currentColor;border-bottom:2px solid currentColor}"
       ++ "@media(max-width:480px){main{margin:24px auto;padding:0 16px}.system{gap:12px 16px}.event{font-size:20px}}"
       ++ "@media print{body{background:white}main{margin:0}.system{break-inside:avoid}}</style><main><h1>"
@@ -334,6 +374,7 @@ numericHtml view perf score = do
         ++ "</section>"
     cell Nothing = "<span></span>"
     cell (Just (MarkCell m)) = "<span class=\"mark\">" ++ escape m ++ "</span>"
+    cell (Just (LyricCell l)) = "<span class=\"lyric\">" ++ escape (lyricText l) ++ "</span>"
     cell (Just (EventCell e)) =
       "<span class=\"event\">"
         ++ (if hybrid && not (null (pitches e)) then "<span class=\"bar\" aria-hidden=\"true\"></span>" else "")

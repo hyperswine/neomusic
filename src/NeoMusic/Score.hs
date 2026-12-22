@@ -1,6 +1,7 @@
 -- | Unitless music. Interpretation is supplied once, outside the score tree.
 module NeoMusic.Score
-  ( Event(..), Phrase, Name, Score(..), Shape(..), PitchIdentity(..), Choke(..), Instrument(..), Performance(..)
+  ( Event(..), Phrase, Name, Lyric(..), Score(..), Shape(..), PitchIdentity(..), Choke(..), Instrument(..), Performance(..)
+  , parseLyrics, flattenLyrics, validateLyrics
   , steady, swung, speedOf, swingOf, shapeSource
   , TimeMap, timeMap, timePieces, performed, tempoNodes, tempoSpans, exactSpeedAt, overlappingTempo, hold
   , module NeoMusic.Signal
@@ -11,9 +12,9 @@ module NeoMusic.Score
   , defaultInstrument, defaultPerformance
   ) where
 
-import Control.Monad (unless, forM_)
+import Control.Monad (unless, forM_, void, when)
 import qualified Data.Map.Strict as M
-import Data.List (nub, sort)
+import Data.List (intercalate, nub, sort)
 import GHC.Float (expm1)
 import Data.Ratio (denominator, numerator)
 import qualified NeoMusic.Audio as A
@@ -22,6 +23,44 @@ import NeoMusic.Recording (chooseRegions, regionGroup)
 import NeoMusic.Signal
 
 type Name = String
+-- | One syllable or melisma hold attached to a pitched note.
+data Lyric
+  = Syllable String Bool  -- ^ text, and True when hyphen-joined to the next syllable
+  | Hold                  -- ^ @_@: holds the previous syllable onto one more pitched note
+  deriving (Eq, Ord, Show)
+
+-- | Split a lyric string into syllables and holds. Words split at spaces and
+-- hyphens (@-@); trailing @_@ characters (or standalone @_@ tokens) hold the
+-- preceding syllable onto additional pitched notes.
+parseLyrics :: String -> Either String [Lyric]
+parseLyrics input = do
+  let ws = words input
+  when (null ws) (Left "lyrics cannot be empty")
+  ls <- concat <$> mapM parseWord ws
+  case ls of
+    Hold : _ -> Left "a lyric hold (_) must follow a syllable"
+    [] -> Left "lyrics cannot be empty"
+    _ -> Right ls
+  where
+    parseWord w
+      | all (== '_') w = Right (replicate (length w) Hold)
+      | otherwise = do
+          let parts = splitHyphen w
+          when (any null parts) (Left ("malformed hyphen in lyric word: " ++ w))
+          let total = length parts
+          concat <$> mapM (parsePart w total) (zip [1 :: Int ..] parts)
+    parsePart w total (idx, part) =
+      let hyph = idx < total
+          (text, rest') = break (== '_') part
+      in if null text
+           then Left ("invalid lyric hold in: " ++ w)
+           else if not (all (== '_') rest')
+             then Left ("unexpected '_' inside syllable: " ++ w)
+             else Right (Syllable text hyph : replicate (length rest') Hold)
+    splitHyphen xs = case break (== '-') xs of
+      (a, []) -> [a]
+      (a, _ : more) -> a : splitHyphen more
+
 -- | 'dur' is the time the event occupies; the next event starts after it.
 -- 'gate' is how long it sounds, as a ratio of 'dur': 1 is as written, below 1
 -- is detached (staccato), above 1 rings into what follows (legato, pedal).
@@ -44,8 +83,10 @@ type Phrase = [Event]
 -- | 'Tempo' says how fast its music is performed relative to the written beats.
 -- It acts on everything sounding during its written extent, in every voice:
 -- the score has one shared clock (see "docs/2026-10-12-NEOMUSIC-TIMEMAP.md").
+-- 'Lyrics' attaches syllables and holds to the pitched notes in its subtree.
 data Score = Line Name Phrase | Silence Rational | Score :>>: Score | Score :||: Score
   | Tempo Shape Score
+  | Lyrics [Lyric] Score
   deriving (Eq, Show)
 
 -- | A tempo factor over a node's written extent: 1 is as written, 1/2 half speed.
@@ -223,6 +264,7 @@ glide f score = fst (go 0 score)
     go at (a :>>: b) = let (a', ta) = go at a; (b', tb) = go ta b in (a' :>>: b', tb)
     go at (a :||: b) = let (a', ta) = go at a; (b', tb) = go at b in (a' :||: b', max ta tb)
     go at (Tempo shape s) = let (s', t) = go at s in (Tempo shape s', t)
+    go at (Lyrics ls s) = let (s', t) = go at s in (Lyrics ls s', t)
 
 -- | A fermata: the music inside is held @k@ times as long ('steady' (1/k)).
 -- The staff view prints a fermata when this covers a single onset.
@@ -243,6 +285,7 @@ pedal score = fst (go 0 score)
     go at (a :>>: b) = let (a', ta) = go at a; (b', tb) = go ta b in (a' :>>: b', tb)
     go at (a :||: b) = let (a', ta) = go at a; (b', tb) = go at b in (a' :||: b', max ta tb)
     go at (Tempo shape s) = let (s', t) = go at s in (Tempo shape s', t)
+    go at (Lyrics ls s) = let (s', t) = go at s in (Lyrics ls s', t)
 
 -- | Expression over a group. It never changes attack strength.
 levelAcross :: Signal -> Score -> Either String Score
@@ -309,6 +352,7 @@ across apply sig score = fst <$> go 0 score
     go at (a :>>: b) = do (a', ta) <- go at a; (b', tb) <- go ta b; pure (a' :>>: b', tb)
     go at (a :||: b) = do (a', ta) <- go at a; (b', tb) <- go at b; pure (a' :||: b', max ta tb)
     go at (Tempo shape s) = do (s', t) <- go at s; pure (Tempo shape s', t)
+    go at (Lyrics ls s) = do (s', t) <- go at s; pure (Lyrics ls s', t)
 
 -- | Length in beats, from durations (gates never change it).
 scoreLength :: Score -> Rational
@@ -317,6 +361,7 @@ scoreLength (Silence d) = d
 scoreLength (a :>>: b) = scoreLength a + scoreLength b
 scoreLength (a :||: b) = max (scoreLength a) (scoreLength b)
 scoreLength (Tempo _ s) = scoreLength s
+scoreLength (Lyrics _ s) = scoreLength s
 
 withRhythm :: [Rational] -> Phrase -> Either String Phrase
 withRhythm rs xs
@@ -330,6 +375,7 @@ mapPhrases f = go
     go (a :>>: b) = go a :>>: go b
     go (a :||: b) = go a :||: go b
     go (Tempo shape s) = Tempo shape (go s)
+    go (Lyrics ls s) = Lyrics ls (go s)
 
 scaleScore :: Rational -> Score -> Score
 scaleScore k (Silence d) = Silence (k*d)
@@ -340,6 +386,7 @@ scaleScore k (Tempo shape s) = Tempo (scaled shape) (scaleScore k s)
   where
     scaled (Cycle segs) = Cycle [(k * l, scaled sub) | (l, sub) <- segs]
     scaled other = other
+scaleScore k (Lyrics ls s) = Lyrics ls (scaleScore k s)
 reverseScore :: Score -> Score
 reverseScore (Line name xs) = Line name (retro xs)
 reverseScore (Silence d) = Silence d
@@ -351,6 +398,14 @@ reverseScore (Tempo shape s) = Tempo (mirrored shape) (reverseScore s)
   where
     mirrored (Ramp a b) = Ramp b a
     mirrored (Cycle segs) = Cycle (reverse [(l, mirrored sub) | (l, sub) <- segs])
+reverseScore (Lyrics ls s) = Lyrics (reverseLyrics ls) (reverseScore s)
+  where
+    reverseLyrics = concat . reverse . chunks
+    chunks [] = []
+    chunks (x@(Syllable _ _) : xs) =
+      let (holds, more) = span (== Hold) xs
+      in (x : holds) : chunks more
+    chunks (Hold : xs) = [Hold] : chunks xs
 reverseScore (a :||: b) =
   let da = scoreLength a
       db = scoreLength b
@@ -413,16 +468,30 @@ conductorOf (Silence d) = Silence d
 conductorOf (a :>>: b) = conductorOf a :>>: conductorOf b
 conductorOf (a :||: b) = conductorOf a :||: conductorOf b
 conductorOf (Tempo shape s) = Tempo shape (conductorOf s)
+conductorOf (Lyrics _ s) = conductorOf s
 
 withoutTempo :: Score -> Score
 withoutTempo (Tempo _ s) = withoutTempo s
+withoutTempo (Lyrics ls s) = Lyrics ls (withoutTempo s)
 withoutTempo (a :>>: b) = withoutTempo a :>>: withoutTempo b
 withoutTempo (a :||: b) = withoutTempo a :||: withoutTempo b
 withoutTempo s = s
 
 -- | Exact beat onsets, shared by audio, MIDI and engraving. Rests remain events.
 flatten :: Score -> Either String (Rational, [BeatEvent])
-flatten = go 0
+flatten s = fmap (map fst) <$> flattenLyrics s
+
+-- | Validate lyrics against the score using the given bar length (beats per bar)
+-- for error reporting.
+validateLyrics :: Int -> Score -> Either String ()
+validateLyrics meterBeats = void . flattenLyricsWith meterBeats
+
+-- | Exact beat onsets paired with any attached lyric syllable or hold.
+flattenLyrics :: Score -> Either String (Rational, [(BeatEvent, Maybe Lyric)])
+flattenLyrics = flattenLyricsWith 4
+
+flattenLyricsWith :: Int -> Score -> Either String (Rational, [(BeatEvent, Maybe Lyric)])
+flattenLyricsWith meterBeats = go 0
   where
     go at (Line name xs) = do
       unless (all ((> 0) . dur) xs) (Left "events need positive durations")
@@ -438,7 +507,7 @@ flatten = go 0
       let onsets = scanl (+) at (map dur xs)
       unless (and [t + lag e >= 0 | (t, e) <- zip onsets xs, not (null (pitches e))])
         (Left "a note's lag cannot move it before the start of the piece")
-      pure (sum (map dur xs), zipWith (\t e -> BeatEvent t name e) onsets xs)
+      pure (sum (map dur xs), zipWith (\t e -> (BeatEvent t name e, Nothing)) onsets xs)
     go _ (Silence d)
       | d < 0 = Left "silence cannot have negative duration"
       | otherwise = Right (d, [])
@@ -455,11 +524,46 @@ flatten = go 0
       (db, nb) <- go at b
       pure (max da db, na++nb)
     go at (Tempo shape s) = validShape shape >> go at s
+    go at (Lyrics ls s) = do
+      when (null ls) (Left "lyrics cannot be empty")
+      case ls of
+        Hold : _ -> Left "a lyric hold (_) must follow a syllable"
+        _ -> pure ()
+      (d, es) <- go at s
+      let pitched = [(be, ml) | (be, ml) <- es, not (null (pitches (event be)))]
+          partLabel = case nub (map (instrument . fst) pitched) of
+            [p] -> p
+            [] -> case scoreLineNames s of
+              p : _ -> p
+              [] -> "score"
+            ps -> intercalate "/" ps
+          barNum = (floor (at / fromIntegral (max 1 meterBeats)) :: Int) + 1
+          loc = partLabel ++ ", bar " ++ show barNum
+      when (any ((/= Nothing) . snd) pitched)
+        (Left (loc ++ ": nested lyrics on the same notes"))
+      let k = length ls
+          nNotes = length pitched
+      unless (k == nNotes)
+        (Left (loc ++ ": " ++ show k ++ " syllables and holds for " ++ show nNotes ++ " notes"))
+      pure (d, attach ls es)
+    attach [] es = es
+    attach xs ((be, ml) : more)
+      | null (pitches (event be)) = (be, ml) : attach xs more
+      | x : xs' <- xs = (be, Just x) : attach xs' more
+    attach _ [] = []
     validShape (Ramp a b) = unless (a > 0 && b > 0) (Left "tempo factors must be positive")
     validShape (Cycle segs) = do
       unless (not (null segs) && all ((> 0) . fst) segs)
         (Left "a tempo cycle needs segments of positive length")
       mapM_ (validShape . snd) segs
+
+scoreLineNames :: Score -> [Name]
+scoreLineNames (Line name _) = [name]
+scoreLineNames (Silence _) = []
+scoreLineNames (a :>>: b) = scoreLineNames a ++ scoreLineNames b
+scoreLineNames (a :||: b) = scoreLineNames a ++ scoreLineNames b
+scoreLineNames (Tempo _ s) = scoreLineNames s
+scoreLineNames (Lyrics _ s) = scoreLineNames s
 
 -- | Every tempo node with its written start and length, outermost first.
 tempoNodes :: Score -> [(Rational, Rational, Shape)]
@@ -470,6 +574,7 @@ tempoNodes = snd . go 0
     go at (a :>>: b) = let (da, xa) = go at a; (db, xb) = go (at + da) b in (da + db, xa ++ xb)
     go at (a :||: b) = let (da, xa) = go at a; (db, xb) = go at b in (max da db, xa ++ xb)
     go at (Tempo shape s) = let (d, xs) = go at s in (d, (at, d, shape) : xs)
+    go at (Lyrics _ s) = go at s
 
 -- | The shared clock: written beats to performed beats. Pieces are keyed by
 -- written start: end, log factor at the start, log slope per beat, and the
@@ -577,14 +682,8 @@ validateWith recordings performance score = do
     forM_ (chokes i) $ \choke -> case choke of
       Choke name' -> unless (M.member name' (instruments performance)) (Left (context ("chokes an undeclared instrument: " ++ name')))
       ChokeGroup -> pure ()
-  forM_ (lineNames score) $ \name ->
+  forM_ (scoreLineNames score) $ \name ->
     unless (M.member name (instruments performance)) (Left ("unknown instrument: " ++ name))
-  where
-    lineNames (Line name _) = [name]
-    lineNames (Silence _) = []
-    lineNames (a :>>: b) = lineNames a ++ lineNames b
-    lineNames (a :||: b) = lineNames a ++ lineNames b
-    lineNames (Tempo _ s) = lineNames s
 
 -- | A pitch of an event as written, in Hz: its steps and its constant cents.
 eventFrequency :: Tuning -> Event -> Step -> Double

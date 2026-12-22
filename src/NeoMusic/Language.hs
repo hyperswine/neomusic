@@ -44,7 +44,7 @@ data Arg = MusicArg Expr | NumberArg NumE deriving (Eq, Show)
 data ShapeE = SignalShape NumE | CycleShape [(NumE, ShapeE)] deriving (Eq, Show)
 data Expr = Notes [Int] | NoteE NumE | Ref Name [Arg] | SeqE [Expr] | ParE Expr Expr
   | Scale NumE Expr | Trans NumE Expr | Repeat NumE Expr | Rev Expr | Inv Expr
-  | Gate NumE Expr | Pedal Expr | TempoE ShapeE Expr
+  | Gate NumE Expr | Pedal Expr | TempoE ShapeE Expr | LyricsE [Lyric] Expr
   | PitchE NumE Expr | LevelE NumE Expr | PitchAcrossE NumE Expr | LevelAcrossE NumE Expr | GlideE NumE Expr
   | LagE NumE Expr | LagAcrossE NumE Expr
   | StrengthE NumE Expr | StrengthAcrossE NumE Expr | DynamicsAcrossE NumE Expr
@@ -173,6 +173,8 @@ expression kinds numberNames = parallel
       <|> (keyword "strength" *> ((keyword "across" *> (StrengthAcrossE <$> numExpr <*> term)) <|> (StrengthE <$> numExpr <*> term)))
       <|> (keyword "dynamics" *> keyword "across" *> (DynamicsAcrossE <$> numExpr <*> term))
       <|> (keyword "glide" *> (GlideE <$> numExpr <*> term))
+      <|> (LyricsE <$> lyricString <*> term)
+    lyricString = lexeme (char '"' *> many (noneOf "\"\n") <* char '"') >>= either fail pure . parseLyrics
     atom = (Notes . pure <$> integer)
       <|> (symbol "_" >> pure (Notes []))
       <|> between (symbol "(") (symbol ")") (Notes <$> many integer)
@@ -240,9 +242,12 @@ sourceLines input = reverse (foldl add [] [(i, stripComment s) | (i, s) <- zip [
       | all isSpace s = acc
       | c : _ <- s, isSpace c, (j, prev) : earlier <- acc = (j, prev ++ " " ++ dropWhile isSpace s) : earlier
       | otherwise = (i, s) : acc
-    stripComment [] = []
-    stripComment ('-':'-':_) = []
-    stripComment (x:xs) = x : stripComment xs
+    stripComment = go False
+      where
+        go _ [] = []
+        go False ('-':'-':_) = []
+        go inQ ('"':xs) = '"' : go (not inQ) xs
+        go inQ (x:xs) = x : go inQ xs
 
 takeWord :: String -> String
 takeWord = takeWhile (not . isSpace) . dropWhile isSpace
@@ -583,6 +588,7 @@ parseDocumentFrom recordings input = do
   parts <- mapM (\(name,expr) -> do
                    part <- evaluate env name expr
                    checked <- if name == "conductor" then conductorTrack part else pure part
+                   validateLyrics (meter view) checked
                    pure (name, checked)) voices
   result <- ensemble parts
   validateWith (readsFiles recordings) perf result
@@ -818,6 +824,7 @@ evaluate env name expr = case expr of
   TempoE shape e -> do
     s <- tempoShape shape
     Tempo s <$> recur e
+  LyricsE ls e -> Lyrics ls <$> recur e
   PitchE p e -> do sig <- signalValue env p; mapPhrases (addPitch sig) <$> recur e
   LevelE l e -> do sig <- signalValue env l; mapPhrases (scaleLevel sig) <$> recur e
   PitchAcrossE p e -> do sig <- signalValue env p; recur e >>= pitchAcross sig
@@ -877,6 +884,7 @@ prettyScore s = do
     clockSource (a :>>: b) = "[" ++ clockSource a ++ " " ++ clockSource b ++ "]"
     clockSource (a :||: b) = "[" ++ clockSource a ++ " & " ++ clockSource b ++ "]"
     clockSource (Tempo shape body) = "speed " ++ shapeSource shape ++ " [" ++ clockSource body ++ "]"
+    clockSource (Lyrics _ body) = clockSource body
     clockSource (Line _ xs) = clockSource (Silence (sum (map dur xs)))
     rat = ratText
     -- Every compound is parenthesised, so it reads back as one atom.
