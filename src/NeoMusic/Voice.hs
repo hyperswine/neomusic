@@ -12,15 +12,13 @@ module NeoMusic.Voice
   ) where
 
 import qualified Control.Exception as E
-import Control.Monad (filterM, forM, forM_, unless, when)
+import Control.Monad (filterM, forM)
 import Data.Char (chr, isHexDigit, ord)
 import Data.List (intercalate, nub)
 import qualified Data.Map.Strict as M
-import Data.Ratio (denominator, numerator)
+import Data.Ratio (denominator)
 import qualified NeoMusic.Audio as A
 import NeoMusic.Language (Document (..), parseDocument)
-import NeoMusic.Midi (midiPitch)
-import NeoMusic.Pitch (Step (..), Tuning (..), freq)
 import NeoMusic.Recording (Recording (..), Region (..), SampleSet (..), readRecording)
 import NeoMusic.Score
 import Numeric (showFFloat, showHex)
@@ -107,37 +105,9 @@ data VoiceRunnerConfig = VoiceRunnerConfig
 scorePhrases :: Performance -> Score -> Either String [(Name, Double, VoicePhrase)]
 scorePhrases perf sc = do
   validate perf sc
-  raw <- collect 0 sc
-  let numbered = zip [0 :: Int ..] raw
-  mapM build numbered
-  where
-    collect _ (Line _ _) = Right []
-    collect _ (Silence _) = Right []
-    collect at (a :>>: b) = do
-      xs <- collect at a
-      ys <- collect (at + scoreLength a) b
-      pure (xs ++ ys)
-    collect at (a :||: b) = do
-      xs <- collect at a
-      ys <- collect at b
-      pure (xs ++ ys)
-    collect at (Tempo _ s) = collect at s
-    collect at node@(Lyrics _ _) = do
-      (_, es) <- flattenLyrics node
-      pure [(at, es)]
-
-    build (idx, (startBeat, es)) = do
-      let names = nub [instrument b | (b, _) <- es]
-      partName <- case names of
-        [p] -> Right p
-        [] -> Left "sung phrase has no instrument"
-        ps -> Left ("sung phrase spans multiple instruments: " ++ intercalate ", " ps)
-      inst <- maybe (Left ("unknown instrument: " ++ partName)) Right (M.lookup partName (instruments perf))
-      unless (pitchIdentity inst == Pitched)
-        (Left ("sung instrument " ++ partName ++ " must be pitched"))
-      phrase <- buildVoicePhrase perf sc (partName ++ "-" ++ show idx) partName inst startBeat es
-      let onsetSec = beatSeconds perf sc startBeat
-      pure (partName, onsetSec, phrase)
+  ls <- vocalLines (const True) perf sc
+  pure [(part, startSec, buildVoicePhrase (part ++ "-" ++ show idx) False startSec endSec ns)
+       | (idx, VocalLine part startSec endSec ns) <- zip [0 :: Int ..] ls]
 
 -- JSON encoding --------------------------------------------------------------
 
@@ -387,13 +357,11 @@ loadVoiceRef dir = do
       Left e -> pure (Left (scorePath ++ ": " ++ show e))
       Right text -> pure $ do
         doc <- either (Left . ((scorePath ++ ": ") ++)) Right (parseDocument text)
-        ps <- either (Left . ((scorePath ++ ": ") ++)) Right (scorePhrases (performance doc) (score doc))
-        case ps of
-          [] -> Left (scorePath ++ ": voice reference score must contain a lyricked phrase")
-          (_, _, firstPhrase) : more ->
-            let allNotes = concat (vpNotes firstPhrase : [vpNotes p | (_, _, p) <- more])
-                refPhrase = firstPhrase { vpId = "prompt", vpNotes = allNotes }
-            in Right (VoiceRef wavPath refPhrase)
+        VocalLine _ _ end ns <- either (Left . ((scorePath ++ ": ") ++)) Right
+          (vocalReference (performance doc) (score doc))
+        -- SoulX drops the target F0 if the prompt lacks F0. Sample the entire
+        -- reference on one frame grid, including any gaps between phrases.
+        pure (VoiceRef wavPath (buildVoicePhrase "prompt" True 0 end ns))
 
 -- | Every 'A.Sung' voice folder path referenced inside a voice expression.
 sungDirs :: A.Voice -> [FilePath]
@@ -521,161 +489,54 @@ data SungPhrasePlan = SungPhrasePlan
 prepareSung :: Performance -> Score -> Either String (A.Timeline, [SungPhrasePlan])
 prepareSung perf sc = do
   baseTimeline <- render perf sc
-  (_, allEvents) <- flattenLyrics sc
-  let sungParts = [name | (name, inst) <- M.toList (instruments perf), A.hasSung (timbre inst)]
-  -- Every pitched note on a sung instrument must carry a lyric.
-  forM_ allEvents $ \(be, ml) ->
-    when (instrument be `elem` sungParts && not (null (pitches (event be))) && ml == Nothing)
-      (Left ("sung instrument " ++ instrument be ++ " has notes without lyrics"))
-  raw <- collectLyrics 0 sc
-  let numbered = zip [0 :: Int ..] raw
-  plans <- fmap concat $ forM numbered $ \(idx, (startBeat, lenBeat, es)) -> do
-    let names = nub [instrument b | (b, _) <- es]
-    case names of
-      [p] | p `elem` sungParts -> do
-        let inst = instruments perf M.! p
-        unless (pitchIdentity inst == Pitched)
-          (Left ("sung instrument " ++ p ++ " must be pitched"))
-        phrase <- buildVoicePhrase perf sc (p ++ "-" ++ show idx) p inst startBeat es
-        let onsetSec = beatSeconds perf sc startBeat
-            endSec = beatSeconds perf sc (startBeat + lenBeat)
-            durSec = max 1e-4 (endSec - onsetSec)
-            loud = phraseLoudness perf sc startBeat onsetSec durSec es
-        pure [SungPhrasePlan p (sungDirs (timbre inst)) onsetSec durSec loud phrase]
-      _ -> pure []
+  ls <- vocalLines (A.hasSung . timbre) perf sc
+  let plans =
+        [ SungPhrasePlan part (sungDirs (timbre inst)) begin (end - begin)
+            (phraseLoudness begin end ns)
+            (buildVoicePhrase (part ++ "-" ++ show idx) False begin end ns)
+        | (idx, VocalLine part begin end ns) <- zip [0 :: Int ..] ls
+        , let inst = instruments perf M.! part ]
   pure (baseTimeline, plans)
+
+-- | Gaps in the performed notes become rests, including lag and short gates.
+-- Pitch and expression use the very same tempo-warped slots as ordinary notes.
+buildVoicePhrase :: String -> Bool -> Double -> Double -> [VocalNote] -> VoicePhrase
+buildVoicePhrase pid reference begin end ns = VoicePhrase
+  { vpId = pid
+  , vpLanguage = "English"
+  , vpControl = if melody then MelodyControl else ScoreControl
+  , vpNotes = go begin ns
+  , vpF0 = if reference || melody then frames else []
+  , vpOutput = Nothing
+  }
   where
-    collectLyrics _ (Line _ _) = Right []
-    collectLyrics _ (Silence _) = Right []
-    collectLyrics at (a :>>: b) = do
-      xs <- collectLyrics at a
-      ys <- collectLyrics (at + scoreLength a) b
-      pure (xs ++ ys)
-    collectLyrics at (a :||: b) = do
-      xs <- collectLyrics at a
-      ys <- collectLyrics at b
-      pure (xs ++ ys)
-    collectLyrics at (Tempo _ s) = collectLyrics at s
-    collectLyrics at node@(Lyrics _ _) = do
-      (d, es) <- flattenLyrics node
-      pure [(at, d, es)]
+    melody = any moving ns
+    moving (VocalNote ev _ _ _) =
+      let (steps, cents, varying) = pitchParts (pitchShift ev)
+      in varying /= Const 0 || cents /= 0 || denominator steps /= 1
+    gap a b = [VoiceNote VoiceRest "" False 0 (b - a) | b - a > 1e-9]
+    go t [] = gap t end
+    go t (VocalNote _ lyric key s : more) =
+      let note = case lyric of
+            Syllable w hyph -> VoiceNote VoiceSyllable w hyph key (slotLength s)
+            Hold -> VoiceNote VoiceHold "" False key (slotLength s)
+      in gap t (slotStart s) ++ (note : go (slotStart s + slotLength s) more)
+    -- SoulX-Singer uses 24000 Hz / 480 samples per frame.
+    frameCount = max 1 (ceiling ((end - begin) * 50) :: Int)
+    frames = [sampleAt (begin + (fromIntegral k + 0.5) / 50) ns | k <- [0 .. frameCount - 1]]
+    sampleAt _ [] = 0
+    sampleAt t (VocalNote _ _ _ s : more)
+      | t < slotStart s = 0
+      | t >= slotStart s + slotLength s = sampleAt t more
+      | otherwise = slotHz s * 2 ** A.contourAt (slotPitch s) ((t - slotStart s) / slotLength s)
 
--- | SoulX-Singer F0 frame rate: 24000 Hz / 480 hop = 50 Hz (20 ms per frame).
-f0FrameRate :: Double
-f0FrameRate = 50
-
-buildVoicePhrase :: Performance -> Score -> String -> Name -> Instrument -> Rational -> [(BeatEvent, Maybe Lyric)] -> Either String VoicePhrase
-buildVoicePhrase perf sc pid partName inst startBeat es = do
-  notes <- buildPhraseNotes perf sc partName inst startBeat 0 es
-  let useMelody = any (\(be, _) -> not (null (pitches (event be))) && hasPitchMotion (event be)) es
-      totalSec = sum (map vnDuration notes)
-      f0Vals = if useMelody then computePhraseF0 perf sc inst startBeat totalSec es else []
-  pure VoicePhrase
-    { vpId = pid
-    , vpLanguage = "English"
-    , vpControl = if useMelody then MelodyControl else ScoreControl
-    , vpNotes = notes
-    , vpF0 = f0Vals
-    , vpOutput = Nothing
-    }
-
-hasPitchMotion :: Event -> Bool
-hasPitchMotion ev =
-  let (constSteps, constCents, varying) = pitchParts (pitchShift ev)
-  in varying /= Const 0 || constCents /= 0 || denominator constSteps /= 1
-
-computePhraseF0 :: Performance -> Score -> Instrument -> Rational -> Double -> [(BeatEvent, Maybe Lyric)] -> [Double]
-computePhraseF0 perf sc inst startBeat totalSec es =
-  [ sampleAt ((fromIntegral k + 0.5) / f0FrameRate) | k <- [0 .. nFrames - 1] ]
+-- Keep the original curves. Sampling a few points aliases vibrato-rate level
+-- changes, and interpolating between notes would bridge rests and velocity steps.
+phraseLoudness :: Double -> Double -> [VocalNote] -> A.Contour
+phraseLoudness begin end ns = A.Sections
+  [ (position (slotStart s), position (min next (slotStart s + slotLength s)), A.Flat (vel ev) A.:*. slotLoud s)
+  | (VocalNote ev _ _ s, next) <- zip ns nextStarts ]
   where
-    onsetSec = beatSeconds perf sc startBeat
-    nFrames = max 1 (ceiling (totalSec * f0FrameRate) :: Int)
-    octPerStep = logBase 2 (ratio (tuning inst))
-    spans =
-      [ (t0, t1, max 1e-9 (tGate - t0), fromRational (dur ev * gate ev), baseHz, varying)
-      | (be, _) <- es
-      , let ev = event be
-      , [step] <- [pitches ev]
-      , let (constSteps, constCents, varying) = pitchParts (pitchShift ev)
-            baseHz = freq (tuning inst) step
-              * (ratio (tuning inst) ** fromRational constSteps)
-              * (2 ** (fromRational constCents / 1200))
-            evStart = startBeat + onset be
-            t0 = beatSeconds perf sc evStart - onsetSec
-            t1 = beatSeconds perf sc (evStart + dur ev) - onsetSec
-            tGate = beatSeconds perf sc (evStart + dur ev * gate ev) - onsetSec
-      ]
-    sampleAt t = case [sp | sp@(t0, t1, _, _, _, _) <- spans, t0 <= t && t < t1] of
-      [] -> 0
-      (t0, _, soundDur, beats, baseHz, varying) : _ ->
-        let u = max 0 (min 1 ((t - t0) / soundDur))
-            octShift = evalPitchOctaves octPerStep beats u varying
-        in baseHz * (2 ** octShift)
-
-evalPitchOctaves :: Double -> Double -> Double -> Signal -> Double
-evalPitchOctaves octPerStep beats u sig
-  | not (hasCents sig) = octPerStep * valueAt 0 beats u sig
-  | otherwise = case sig of
-      Cents a | not (hasCents a) -> valueAt 0 beats u a / 1200
-      a :+: b -> evalPitchOctaves octPerStep beats u a + evalPitchOctaves octPerStep beats u b
-      a :*: b
-        | not (hasCents a) -> valueAt 0 beats u a * evalPitchOctaves octPerStep beats u b
-        | not (hasCents b) -> evalPitchOctaves octPerStep beats u a * valueAt 0 beats u b
-      Start a -> evalPitchOctaves octPerStep beats 0 a
-      _ ->
-        let spc = if octPerStep == 0 then 0 else 1 / (1200 * octPerStep)
-        in octPerStep * valueAt spc beats u sig
-
-buildPhraseNotes :: Performance -> Score -> Name -> Instrument -> Rational -> Rational -> [(BeatEvent, Maybe Lyric)] -> Either String [VoiceNote]
-buildPhraseNotes _ _ _ _ _ _ [] = Right []
-buildPhraseNotes perf sc partName inst baseBeat cursor ((be, ml) : more) = do
-  let relOnset = onset be
-      ev = event be
-      evStart = baseBeat + relOnset
-      evEnd = evStart + dur ev
-      gapSec = beatSeconds perf sc evStart - beatSeconds perf sc (baseBeat + cursor)
-      durSec = beatSeconds perf sc evEnd - beatSeconds perf sc evStart
-      gapNote = [VoiceNote VoiceRest "" False 0 gapSec | relOnset > cursor && gapSec > 0]
-  unless (relOnset >= cursor)
-    (Left ("sung part " ++ partName ++ " has overlapping notes (a voice line must be monophonic)"))
-  note <- case pitches ev of
-    [] -> Right (VoiceNote VoiceRest "" False 0 durSec)
-    [Step s] -> do
-      let (constSteps, _, _) = pitchParts (pitchShift ev)
-          shiftedStep = if denominator constSteps == 1 then Step (s + fromInteger (numerator constSteps)) else Step s
-      m <- midiPitch (tuning inst) shiftedStep
-      case ml of
-        Just (Syllable w hyph) -> Right (VoiceNote VoiceSyllable w hyph m durSec)
-        Just Hold -> Right (VoiceNote VoiceHold "" False m durSec)
-        Nothing -> Left ("sung part " ++ partName ++ " has a note without a lyric")
-    _ -> Left ("sung part " ++ partName ++ " has a chord (a voice line must be monophonic)")
-  restNotes <- buildPhraseNotes perf sc partName inst baseBeat (relOnset + dur ev) more
-  pure (gapNote ++ [note] ++ restNotes)
-
-phraseLoudness :: Performance -> Score -> Rational -> Double -> Double -> [(BeatEvent, Maybe Lyric)] -> A.Contour
-phraseLoudness perf sc startBeat onsetSec durSec es =
-  let pts = concatMap eventPts [be | (be, _) <- es, not (null (pitches (event be)))]
-      mono = monotonic pts
-  in if null mono || all (\(_, y) -> abs (y - 1) < 1e-12) mono
-       then A.Flat 1
-       else A.Breaks mono
-  where
-    clamp01 x = max 0 (min 1 x)
-    eventPts be =
-      let ev = event be
-          evStart = startBeat + onset be + lag ev
-          evEnd = evStart + dur ev * gate ev
-          t0 = beatSeconds perf sc evStart - onsetSec
-          t1 = beatSeconds perf sc evEnd - onsetSec
-          v = vel ev
-          beats = fromRational (dur ev * gate ev)
-          samples = if level ev == Const 1 then [0, 1] else [0, 0.25, 0.5, 0.75, 1]
-      in [ (clamp01 ((t0 + s * (t1 - t0)) / durSec), max 0 (v * valueAt 0 beats s (level ev)))
-         | s <- samples ]
-    monotonic [] = []
-    monotonic (p : ps) = p : go (fst p) ps
-    go _ [] = []
-    go prev ((u, y) : ps)
-      | u < prev = go prev ps
-      | otherwise = (u, y) : go u ps
-
+    -- Adding a duration back to its start can round past the next onset.
+    nextStarts = [slotStart s | VocalNote _ _ _ s <- drop 1 ns] ++ [end]
+    position t = max 0 (min 1 ((t - begin) / (end - begin)))

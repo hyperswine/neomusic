@@ -9,7 +9,7 @@ import qualified Data.Vector.Unboxed as VU
 import Hedgehog
 import qualified NeoMusic.Audio as A
 import NeoMusic.Language
-  ( Document (..), checkAssets, checkDocument, documentVoices, loadDocument
+  ( Document (..), checkAssets, checkDocument, documentVoices, loadDocument, loadViewDocument
   , parseDocument, parseSounds )
 import NeoMusic.Midi (midi)
 import NeoMusic.Numeric (numericPage, plain)
@@ -150,17 +150,19 @@ voiceGroup = Group "NeoMusic voice runner, sung primitive, and phrase cache"
       summary === (4, 2.0)
       -- check --assets catches missing voice folder, then passes once populated;
       -- reading/export views (MIDI, sheet, staff) work without invoking any singing runner.
-      (missingRes, okAssets, loadedDoc) <- evalIO $ withSystemTempDirectory "neomusic-sung" $ \dir -> do
+      (missingRes, okAssets, loadedDoc, viewDoc) <- evalIO $ withSystemTempDirectory "neomusic-sung" $ \dir -> do
         let songPath = dir </> "song.neomusic"
         writeFile songPath song
         mRes <- checkAssets [] songPath
+        viewRes <- loadViewDocument [] songPath
         writeTinyVoiceFolder (dir </> "voices" </> "alto")
         okRes <- checkAssets [] songPath
         docRes <- loadDocument [] songPath
-        pure (mRes, okRes, docRes)
+        pure (mRes, okRes, docRes, viewRes)
       assert (either (isInfixOf "voices/alto") (const False) missingRes)
       okAssets === Right summary
-      doc <- evalEither loadedDoc
+      assert (isRight loadedDoc)
+      doc <- evalEither viewDoc
       assert (hasSungPerformance (performance doc))
       assert (isRight (midi (performance doc) (score doc)))
       assert (isRight (numericPage plain (performance doc) (score doc)))
@@ -168,6 +170,73 @@ voiceGroup = Group "NeoMusic voice runner, sung primitive, and phrase cache"
       -- Direct pure audio render rejects unresolved Sung voices cleanly.
       rawTl <- evalEither (S.render (performance doc) (score doc))
       assert (either (isInfixOf "sung voice") (const False) (A.renderTimelineMix (S.mix (performance doc)) rawTl)))
+
+  , ("both check modes enforce sung lyrics, contiguous holds and monophony", withTests 1 $ property $ do
+      let song line = unlines ["tempo 120", "tuning 12 at C4", "sound alto = sung \"voice\""
+                              , "instrument s = alto", "s: " ++ line]
+          invalid = [("[0]", "without lyrics"), ("\"ah\" [(0 4)]", "chord")
+                    , ("\"ah_\" [0 _ 2]", "hold"), ("\"ah_\" [gate 1/2 [0] 2]", "hold")
+                    , ("\"ah oh\" [gate 3/2 [0] 2]", "overlapping")]
+      results <- evalIO $ withSystemTempDirectory "neomusic-check-voice" $ \dir -> do
+        writeTinyVoiceFolder (dir </> "voice")
+        let path = dir </> "test.neomusic"
+        mapM (\(line, expected) -> do
+          let raw = song line
+          writeFile path raw
+          assets <- checkAssets [] path
+          pure (expected, checkDocument raw, assets)) invalid
+      mapM_ (\(expected, plainResult, assetsResult) -> do
+        annotateShow (expected, plainResult, assetsResult)
+        assert (either (isInfixOf expected) (const False) plainResult)
+        assetsResult === plainResult) results)
+
+  , ("prompt F0 spans the reference and preserves rests between lyric groups", withTests 1 $ property $ do
+      ref <- evalIO (withSystemTempDirectory "neomusic-prompt" $ \dir -> do
+        writeTinyVoiceFolder dir
+        writeFile (dir </> "voice.neomusic") $ unlines
+          ["tempo 120", "tuning 12 at C4", "instrument v = sine", "v: \"ah\" [9] _ \"oh\" [21]"]
+        loadVoiceRef dir) >>= evalEither
+      let prompt = vrPrompt ref
+          f0 = vpF0 prompt
+      vpControl prompt === ScoreControl
+      map vnKind (vpNotes prompt) === [VoiceSyllable, VoiceRest, VoiceSyllable]
+      length f0 === 75
+      assert (all (\f -> abs (f - 440) < 1e-6) (take 25 f0))
+      assert (all (== 0) (take 25 (drop 25 f0)))
+      assert (all (\f -> abs (f - 880) < 1e-6) (drop 50 f0)))
+
+  , ("sung timing, F0 and continuous loudness share the instrument clock", withTests 1 $ property $ do
+      let raw = unlines
+            [ "tempo 120", "tuning 12 at C4", "sound alto = sung \"voice\"", "instrument s = alto"
+            , "s: \"ooh\" [lag 1/4 [gate 1/2 [level (1 + sine 8) [pitch (cents 25) [7]]]]]" ]
+      (plan, tl) <- evalIO $ withSystemTempDirectory "neomusic-sung-time" $ \dir -> do
+        writeTinyVoiceFolder (dir </> "voice")
+        let path = dir </> "test.neomusic"
+        writeFile path raw
+        docRes <- loadDocument [] path
+        case docRes of
+          Left e -> pure (Left e, Left e)
+          Right d -> do
+            c <- defaultVoiceRunnerConfig
+            let cfg = c { vrcBackend = MockBackend, vrcCacheDir = dir </> "cache" }
+            t <- synthesizeTimeline cfg (performance d) (score d)
+            pure (scorePhrases (performance d) (score d), t)
+      phrases <- evalEither plan
+      case phrases of
+        [("s", 0, p)] -> do
+          map vnKind (vpNotes p) === [VoiceRest, VoiceSyllable, VoiceRest]
+          map vnDuration (vpNotes p) === [0.125, 0.25, 0.125]
+          map (> 0) (vpF0 p) === replicate 6 False ++ replicate 13 True ++ replicate 6 False
+        other -> annotateShow other >> failure
+      timeline <- evalEither tl
+      case A.notes timeline of
+        [note] -> do
+          let loud u = A.contourAt (A.loudness note) u
+          loud 0.1 === 0
+          loud 0.8 === 0
+          assert (loud (0.25 + 1/32) > 1.9)
+          assert (loud (0.25 + 3/32) < 0.01)
+        _ -> failure)
 
   , ("bundled english-demo reference voice.neomusic parses into 14 notes matching en_prompt.json", withTests 1 $ property $ do
       raw <- evalIO (readFile "examples/neomusic/voices/english-demo/voice.neomusic")

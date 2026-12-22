@@ -6,7 +6,7 @@
 -- document; a document's own definitions shadow it. See docs/2026-10-13-NEOMUSIC-PRELUDE.md.
 module NeoMusic.Language
   ( Document(..), SheetView(..), Staff(..), Assets(..), noAssets
-  , parseDocument, parseDocumentWith, parseDocumentWithVoices, checkDocument, documentAssets, documentVoices, loadDocument, checkAssets
+  , parseDocument, parseDocumentWith, parseDocumentWithVoices, checkDocument, documentAssets, documentVoices, loadDocument, loadViewDocument, checkAssets
   , parseSounds, parseSoundsWith, parseSoundsWithVoices, prettyScore, pitchNumber ) where
 
 import qualified Control.Exception as E
@@ -337,16 +337,26 @@ documentVoices input = do
 -- the document, then under each search directory (neomusic passes
 -- @NEOMUSIC_SAMPLES@).
 loadDocument :: [FilePath] -> FilePath -> IO (Either String Document)
-loadDocument dirs path = do
+loadDocument = loadWithVoices loadVoiceDir
+
+-- | Reading views still need sample maps (e.g. for MIDI choke groups), but
+-- never synthesize a voice. Keep voice paths symbolic, as in asset-free check.
+loadViewDocument :: [FilePath] -> FilePath -> IO (Either String Document)
+loadViewDocument = loadWithVoices (\_ _ p -> pure (Right (p, p)))
+
+type VoiceLoader = [FilePath] -> FilePath -> FilePath -> IO (Either String (FilePath, FilePath))
+
+loadWithVoices :: VoiceLoader -> [FilePath] -> FilePath -> IO (Either String Document)
+loadWithVoices resolveVoice dirs path = do
   input <- readFile path
-  loaded <- loadAssets dirs path input
+  loaded <- loadAssets resolveVoice dirs path input
   pure (loaded >>= \(assets, voiceMap) -> parseDocumentWithVoices assets voiceMap input)
 
 -- | Find and read every recording and voice folder a document names (headers
 -- and reference score only, never invoking the singing runner). The first
 -- missing or unreadable one is the error, and it names the file or folder.
-loadAssets :: [FilePath] -> FilePath -> String -> IO (Either String (Assets, M.Map FilePath FilePath))
-loadAssets dirs path input = case (documentAssets input, documentVoices input) of
+loadAssets :: VoiceLoader -> [FilePath] -> FilePath -> String -> IO (Either String (Assets, M.Map FilePath FilePath))
+loadAssets resolveVoice dirs path input = case (documentAssets input, documentVoices input) of
   (Left e, _) -> pure (Left e)
   (_, Left e) -> pure (Left e)
   (Right (sets, roomFiles), Right voicePaths) -> do
@@ -354,14 +364,14 @@ loadAssets dirs path input = case (documentAssets input, documentVoices input) o
                      <$> findFile (takeDirectory path) dirs p
     loadedSets <- mapM (\p -> locate p >>= either (pure . Left) (readSampleSet dirs) >>= pure . fmap ((,) p)) sets
     loadedRooms <- mapM (\p -> locate p >>= either (pure . Left) readRecording >>= pure . fmap ((,) p)) roomFiles
-    loadedVoices <- mapM (loadVoiceDir dirs path) voicePaths
+    loadedVoices <- mapM (resolveVoice dirs path) voicePaths
     pure $ do
       ss <- sequence loadedSets
       rs <- sequence loadedRooms
       vs <- sequence loadedVoices
       pure (Assets (M.fromList ss) (M.fromList rs), M.fromList vs)
 
-loadVoiceDir :: [FilePath] -> FilePath -> FilePath -> IO (Either String (FilePath, FilePath))
+loadVoiceDir :: VoiceLoader
 loadVoiceDir dirs docPath voicePath = do
   found <- findDirectory (takeDirectory docPath) dirs voicePath
   case found of
@@ -388,11 +398,7 @@ loadVoiceDir dirs docPath voicePath = do
                 Left e -> Left (scorePath ++ ": " ++ show e)
                 Right text -> do
                   doc <- either (Left . ((scorePath ++ ": ") ++)) Right (parseDocument text)
-                  (_, es) <- either (Left . ((scorePath ++ ": ") ++)) Right (flattenLyrics (score doc))
-                  unless (any ((/= Nothing) . snd) es)
-                    (Left (scorePath ++ ": voice reference score must contain lyrics"))
-                  unless (all (\(b, _) -> length (pitches (event b)) <= 1) es)
-                    (Left (scorePath ++ ": voice reference score must be monophonic"))
+                  _ <- either (Left . ((scorePath ++ ": ") ++)) Right (vocalReference (performance doc) (score doc))
                   Right (voicePath, dir)
 
 -- | @check --assets@: the score check first ('checkDocument'), so a score or declaration
@@ -407,7 +413,7 @@ checkAssets dirs path = do
   case checkDocument input of
     Left e -> pure (Left e)
     Right summary -> do
-      loaded <- loadAssets dirs path input
+      loaded <- loadAssets loadVoiceDir dirs path input
       -- Parsing again with the real recordings runs the checks that need them: a map with no
       -- regions, a mono/stereo recording, an empty room impulse, a voice folder.
       pure (loaded >>= \(assets, voiceMap) -> parseDocumentWithVoices assets voiceMap input >> pure summary)

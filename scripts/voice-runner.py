@@ -17,9 +17,10 @@ import struct
 import sys
 import tempfile
 import wave
+from contextlib import redirect_stdout
 from pathlib import Path
 
-ENGINE_VERSION = "soulx-singer-v1"
+ENGINE_VERSION = "soulx-singer-v2"
 SAMPLE_RATE = 24000
 
 # Fillers checked before CMUdict / g2p_en (g2p_en reads "mmm" as "mem").
@@ -149,6 +150,21 @@ def lookup_word_phonemes(g2p_fn, word: str) -> list:
         return list(FILLERS[key])
     phones = [p for p in g2p_fn(word) if p.strip() and p[0].isalpha()]
     return phones if phones else ["AA1"]
+
+
+def prompt_with_f0(prompt: dict) -> dict:
+    """Support v1 requests whose reference only supplies MIDI notes."""
+    if prompt.get("f0") or prompt.get("control", "score") != "score":
+        return prompt
+    frames = []
+    end = 0.0
+    for note in prompt["notes"]:
+        end += float(note["duration"])
+        hz = 0.0 if note["kind"] == "rest" else 440.0 * 2 ** ((int(note["midi"]) - 69) / 12)
+        # A frame belongs to the note containing its 20 ms midpoint.
+        frames.extend([hz] * (math.ceil(end * 50 - 0.5) - len(frames)))
+    frames.extend([0.0] * (math.ceil(end * 50) - len(frames)))
+    return {**prompt, "f0": frames}
 
 
 def phrase_to_soulx_meta(phrase: dict, g2p_fn, index: str = "phrase", start_ms: int = 0) -> dict:
@@ -370,7 +386,7 @@ def synthesize_soulx_batch(
         device=device,
     )
     g2p = G2p()
-    prompt_meta = phrase_to_soulx_meta(voice_prompt, g2p, index="prompt")
+    prompt_meta = phrase_to_soulx_meta(prompt_with_f0(voice_prompt), g2p, index="prompt")
     infer_prompt_data = data_processor.process(prompt_meta, str(voice_wav))
 
     for item in misses:
@@ -388,6 +404,11 @@ def synthesize_soulx_batch(
         target_meta = phrase_to_soulx_meta(phrase, g2p, index=phrase.get("id", "phrase"))
         infer_target_data = data_processor.process(target_meta, None)
         infer_data = {"prompt": infer_prompt_data, "target": infer_target_data}
+        # SoulX silently replaces BOTH contours with zeros if either is absent.
+        if control == "melody":
+            for role, data in infer_data.items():
+                if data["f0"] is None or not (data["f0"] > 0).any().item():
+                    raise ValueError(f"melody control requires voiced {role} F0 frames")
 
         with torch.no_grad():
             generated_audio = model.infer(
@@ -406,7 +427,8 @@ def synthesize_soulx_batch(
         os.close(fd)
         tmp_path = Path(tmp_name)
         try:
-            sf.write(str(tmp_path), audio, config.audio.sample_rate)
+            # Preserve vocoder peaks above unity until NeoMusic masters the mix.
+            sf.write(str(tmp_path), audio, config.audio.sample_rate, subtype="FLOAT")
             os.replace(tmp_path, dest)
         except Exception:
             if tmp_path.exists():
@@ -517,7 +539,10 @@ def main(argv=None) -> int:
 
     cache_dir = Path(args.cache_dir) if args.cache_dir else default_cache_dir()
     soulx_dir = Path(args.soulx_dir) if args.soulx_dir else default_soulx_dir()
-    response = run_request(request, cache_dir, soulx_dir, args.backend, args.device)
+    # The model loader and dependencies print progress on a cache miss.
+    # Keep stdout exclusively for the one JSON response NeoMusic reads.
+    with redirect_stdout(sys.stderr):
+        response = run_request(request, cache_dir, soulx_dir, args.backend, args.device)
     json.dump(response, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0

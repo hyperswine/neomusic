@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Offline tests for voice-runner.py: phonemes, syllable splitting, seeding and phrase cache."""
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
 import wave
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("voice_runner", Path(__file__).with_name("voice-runner.py"))
 vr = importlib.util.module_from_spec(spec)
@@ -48,6 +51,30 @@ class VoiceRunnerTests(unittest.TestCase):
         self.voice_wav = self.tmp / "voice.wav"
         vr.write_wav_atomic(self.voice_wav, b"\x00\x00" * 1200)
         self.prompt = sample_phrase("prompt", "ahh", 64)
+
+    def test_model_progress_keeps_stdout_valid_json(self):
+        def noisy_loader(*args):
+            print("Model initialized.")
+            return {"version": 1, "phrases": []}
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(vr, "run_request", noisy_loader), patch("sys.stdin", io.StringIO("{}")):
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                self.assertEqual(vr.main(["--request", "-"]), 0)
+        self.assertEqual(json.loads(stdout.getvalue()), {"version": 1, "phrases": []})
+        self.assertIn("Model initialized.", stderr.getvalue())
+
+    def test_score_only_reference_supplies_melody_control(self):
+        prompt = sample_phrase("prompt", "ahh", 69)
+        enriched = vr.prompt_with_f0(prompt)
+        meta = vr.phrase_to_soulx_meta(enriched, fake_g2p, index="prompt")
+        pitches = list(map(float, meta["f0"].split()))
+        self.assertEqual(pitches[:25], [440.0] * 25)
+        self.assertEqual(pitches[25:50], [493.88] * 25)
+        self.assertEqual(pitches[50:], [0.0] * 13)
+        self.assertEqual(prompt["f0"], [])
+        prompt["f0"] = [440.5, 441.5]
+        self.assertIs(vr.prompt_with_f0(prompt), prompt)
 
     def test_fillers_take_precedence_over_g2p(self):
         self.assertEqual(vr.lookup_word_phonemes(fake_g2p, "mmm"), ["M"])

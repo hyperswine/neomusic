@@ -71,9 +71,13 @@ and checks every setting exactly as rendering would, then prints
 missing sample pack, and check must work on a fresh install
 ([asset-free check](2026-12-11-ASSET-FREE-SCORE-CHECK.md)).
 
-`--assets` then reads every SFZ map, WAV header and room impulse the score
-declares and fails on the first missing or invalid one. Use it to verify a
-sample pack. A WAV data chunk must fit in the file and contain whole sample
+Both modes check that sung parts use a single pitched note at a time and
+that each note has a syllable or hold. A hold must continue the preceding
+syllable without a gap.
+
+`--assets` then reads each declared SFZ map, WAV header, room impulse and
+voice reference score. It reports the first missing or invalid asset.
+Use it to verify a sample pack. A WAV data chunk must fit in the file and contain whole sample
 frames. A final alignment byte may be absent. Neither mode decodes audio or checks render-time region coverage.
 
 ### play
@@ -108,8 +112,9 @@ and settings and compare decoded audio with an appropriate tolerance.
 ### export midi | sheet | staff
 
 All three load the document, including declared SFZ maps, WAV headers and
-room impulses, even though they do not synthesize audio. Missing assets can
-therefore block export after a successful plain `check`. *Why one `export`
+room impulses. They skip singer folders and need no singing backend.
+Missing sample maps or room impulses can still block export after a successful
+plain `check`. *Why one `export`
 command:* they are views of the same score (§5), and grouping them keeps the
 top level to the things you do every day.
 
@@ -434,6 +439,7 @@ acting on the voice after it ([voices](2026-10-14-NEOMUSIC-VOICE.md)):
 | `tone WAVE` | sine, saw, square or triangle at the note's pitch |
 | `noise` | white noise, the same for the same note |
 | `plucked decay brightness` | a plucked string; falls 60 dB in `decay` seconds |
+| `sung "folder"` | synthesize each quoted phrase using the folder’s `voice.wav` and `voice.neomusic` |
 | `sampled "file.sfz"` | recordings chosen by pitch, velocity and take |
 | `releases "file.sfz"` | the recordings that answer a note's end (`trigger=release`), from note-off |
 | `gain MOD v` | `v` times a modulation |
@@ -483,11 +489,26 @@ a recorded room (mono or stereo impulse, normalised to unit energy).
 `master [drive x] [peak x] [tail secs] [rate hz] [bits 16|24] [normalize on|off]`
 sets the master stage. Both are headers, once each.
 
+### Sung voices
+
+In [Harbour Lights](../examples/neomusic/harbour-lights.neomusic),
+`"ooh_ ahh__ mmm"` assigns six notes to three syllables. An underscore
+extends the previous syllable by one note. Rests take no syllables.
+Lag and gate determine the sung intervals. Strength and level apply
+to the synthesized audio and leave silence in the gaps.
+
+A plain phrase uses score control. A glide, bend or vibrato selects
+melody control. NeoMusic samples the pitch signal at 50 Hz and derives
+the reference pitch from `voice.neomusic` on the same grid. See the
+[English voice setup](../examples/neomusic/voices/english-demo/README.md)
+for the example reference recording.
+
 ## 5. Views: MIDI, numeric sheet, staff
 
 Views read the exact beat timeline; none reconstructs it from rounded seconds.
-The CLI loads declared recording headers before constructing any view (§2).
-Only plain `check` skips asset loading. Each view has its own restrictions.
+The CLI loads declared sample maps and room impulses before constructing
+any view (§2). Singer folders are only read for audio and `check --assets`.
+Each view has its own restrictions.
 
 - **MIDI** (`export midi`): SMF type 1, a conductor track with the shared
   clock as tempo changes (ramps stepped where notes sound, at least every 1/4

@@ -13,15 +13,7 @@ import qualified NeoMusic.Pitch as P
 import NeoMusic.Score hiding (n)
 
 midiPitch :: P.Tuning -> P.Step -> Either String Int
-midiPitch t (P.Step x) = do
-  unless (P.f0 t > 0 && not (isInfinite (P.f0 t)) && abs (P.ratio t - 2 ** (1/12)) < 1e-10)
-    (Left "view requires 12-EDO tuning")
-  let base = 69 + 12 * logBase 2 (P.f0 t / 440)
-  unless (not (isNaN base || isInfinite base) && abs (base - fromInteger (round base)) < 1e-6)
-    (Left "view requires a reference frequency on the 12-TET grid")
-  let p = round base + toInteger x
-  unless (p >= 0 && p <= 127) (Left "pitch outside MIDI 0..127")
-  pure (fromInteger p)
+midiPitch = P.stepMidiPitch
 
 midi :: Performance -> Score -> Either String BL.ByteString
 midi perf score = do

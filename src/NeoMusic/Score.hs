@@ -1,7 +1,7 @@
 -- | Unitless music. Interpretation is supplied once, outside the score tree.
 module NeoMusic.Score
   ( Event(..), Phrase, Name, Lyric(..), Score(..), Shape(..), PitchIdentity(..), Choke(..), Instrument(..), Performance(..)
-  , parseLyrics, flattenLyrics, validateLyrics
+  , parseLyrics, flattenLyrics, validateLyrics, vocalLines, vocalReference, VocalLine(..), VocalNote(..), Slot(..)
   , steady, swung, speedOf, swingOf, shapeSource
   , TimeMap, timeMap, timePieces, performed, tempoNodes, tempoSpans, exactSpeedAt, overlappingTempo, hold
   , module NeoMusic.Signal
@@ -12,13 +12,13 @@ module NeoMusic.Score
   , defaultInstrument, defaultPerformance
   ) where
 
-import Control.Monad (unless, forM_, void, when)
+import Control.Monad (forM, unless, forM_, void, when)
 import qualified Data.Map.Strict as M
-import Data.List (intercalate, nub, sort)
+import Data.List (intercalate, nub, sort, sortOn)
 import GHC.Float (expm1)
 import Data.Ratio (denominator, numerator)
 import qualified NeoMusic.Audio as A
-import NeoMusic.Pitch (Step(..), Tuning(..), freq)
+import NeoMusic.Pitch (Step(..), Tuning(..), freq, stepMidiPitch)
 import NeoMusic.Recording (chooseRegions, regionGroup)
 import NeoMusic.Signal
 
@@ -491,7 +491,10 @@ flattenLyrics :: Score -> Either String (Rational, [(BeatEvent, Maybe Lyric)])
 flattenLyrics = flattenLyricsWith 4
 
 flattenLyricsWith :: Int -> Score -> Either String (Rational, [(BeatEvent, Maybe Lyric)])
-flattenLyricsWith meterBeats = go 0
+flattenLyricsWith meterBeats = flattenLyricsAt meterBeats 0
+
+flattenLyricsAt :: Int -> Rational -> Score -> Either String (Rational, [(BeatEvent, Maybe Lyric)])
+flattenLyricsAt meterBeats = go
   where
     go at (Line name xs) = do
       unless (all ((> 0) . dur) xs) (Left "events need positive durations")
@@ -666,7 +669,7 @@ validate = validateWith True
 -- does not open.
 validateWith :: Bool -> Performance -> Score -> Either String ()
 validateWith recordings performance score = do
-  _ <- flatten score
+  (_, tagged) <- flattenLyrics score
   unless (positive (bpm performance)) (Left "tempo must be finite and positive")
   forM_ (M.toList (instruments performance)) $ \(name, i) -> do
     let Tuning base r = tuning i
@@ -684,6 +687,14 @@ validateWith recordings performance score = do
       ChokeGroup -> pure ()
   forM_ (scoreLineNames score) $ \name ->
     unless (M.member name (instruments performance)) (Left ("unknown instrument: " ++ name))
+
+  let sings = A.hasSung . timbre
+  when (any sings (instruments performance)) $ do
+    forM_ tagged $ \(be, lyric) ->
+      when (sings (instruments performance M.! instrument be)
+            && not (null (pitches (event be))) && lyric == Nothing)
+        (Left ("sung instrument " ++ instrument be ++ " has notes without lyrics"))
+    void (vocalLines sings performance score)
 
 -- | A pitch of an event as written, in Hz: its steps and its constant cents.
 eventFrequency :: Tuning -> Event -> Step -> Double
@@ -760,6 +771,76 @@ schedule performance score total es = do
   unless (all (\s -> finite (slotStart s) && positive (slotLength s) && positive (slotHz s)) (concat slots)
           && finite (seconds total)) (Left "score time or pitch cannot be represented in seconds and Hz")
   pure slots
+
+-- | A lyric block and its sounding notes on the same clock as 'render'.
+-- Written boundaries retain any leading and trailing silence.
+data VocalLine = VocalLine Name Double Double [VocalNote]
+data VocalNote = VocalNote Event Lyric Int Slot
+
+-- | Select sung instruments for playback, or all lyric blocks for a reference
+-- recording. Check monophony across blocks as well as within each block.
+vocalLines :: (Instrument -> Bool) -> Performance -> Score -> Either String [VocalLine]
+vocalLines select perf sc = do
+  blocks <- collect 0 sc
+  let byPart = M.fromListWith (++) [(part, ns) | VocalLine part _ _ ns <- blocks]
+  forM_ (M.toList byPart) $ \(part, ns) -> do
+    let ordered = sortOn slotStart [s | VocalNote _ _ _ s <- ns]
+    forM_ (zip ordered (drop 1 ordered)) $ \(a, b) ->
+      when (slotStart a + slotLength a > slotStart b + 1e-9)
+        (Left ("sung part " ++ part ++ " has overlapping notes (a voice line must be monophonic)"))
+  pure blocks
+  where
+    seconds = beatSeconds perf sc
+    lookupPart name = maybe (Left ("unknown instrument: " ++ name)) Right (M.lookup name (instruments perf))
+    collect _ (Line _ _) = pure []
+    collect _ (Silence _) = pure []
+    collect at (a :>>: b) = (++) <$> collect at a <*> collect (at + scoreLength a) b
+    collect at (a :||: b) = (++) <$> collect at a <*> collect at b
+    collect at (Tempo _ s) = collect at s
+    collect at node@(Lyrics _ _) = do
+      (len, tagged) <- flattenLyricsAt 4 at node
+      let sung = [(be, l) | (be, Just l) <- tagged]
+          parts = nub [instrument be | (be, _) <- sung]
+      insts <- mapM lookupPart parts
+      if not (any select insts) then pure [] else case zip parts insts of
+        [(part, inst)] -> do
+          unless (pitchIdentity inst == Pitched)
+            (Left ("sung instrument " ++ part ++ " must be pitched"))
+          slots <- schedule perf sc (at + len) (map fst sung)
+          ns <- forM (zip sung slots) $ \((be, lyric), ss) -> do
+            let ev = event be
+            case (pitches ev, ss) of
+              ([Step x], [s]) -> do
+                let (steps, _, _) = pitchParts (pitchShift ev)
+                    shift = if denominator steps == 1 then fromInteger (numerator steps) else 0
+                key <- stepMidiPitch (tuning inst) (Step (x + shift))
+                pure (VocalNote ev lyric key s)
+              _ -> Left ("sung part " ++ part ++ " has a chord (a voice line must be monophonic)")
+          forM_ (zip ns (drop 1 ns)) $ \(VocalNote _ _ _ prev, VocalNote _ lyric _ next) -> do
+            let gap = slotStart next - (slotStart prev + slotLength prev)
+            when (gap < -1e-9) (Left ("sung part " ++ part ++ " has overlapping or out-of-order notes"))
+            when (lyric == Hold && gap > 1e-9)
+              (Left ("sung part " ++ part ++ ": a lyric hold cannot follow a rest"))
+          let begin = minimum (seconds at : [slotStart s | VocalNote _ _ _ s <- ns])
+              end = maximum (seconds (at + len) : [slotStart s + slotLength s | VocalNote _ _ _ s <- ns])
+          pure [VocalLine part begin end ns]
+        _ -> Left ("sung phrase spans multiple instruments: " ++ intercalate ", " parts)
+
+-- | Use one clock for the entire reference clip, including rests outside
+-- the quoted groups. Asset checking and synthesis accept the same references.
+vocalReference :: Performance -> Score -> Either String VocalLine
+vocalReference perf sc = do
+  ls <- vocalLines (const True) perf sc
+  part <- case nub [p | VocalLine p _ _ _ <- ls] of
+    [] -> Left "voice reference score must contain lyrics"
+    [p] -> Right p
+    _ -> Left "voice reference score must contain a single vocal part"
+  (_, tagged) <- flattenLyrics sc
+  when (any (\(be, lyric) -> not (null (pitches (event be))) && lyric == Nothing) tagged)
+    (Left "voice reference score has notes without lyrics")
+  let ns = sortOn (\(VocalNote _ _ _ s) -> slotStart s) (concat [xs | VocalLine _ _ _ xs <- ls])
+      end = maximum (beatSeconds perf sc (scoreLength sc) : [t | VocalLine _ _ t _ <- ls])
+  pure (VocalLine part 0 end ns)
 
 -- | What @check@ reports without opening any recording: the number of notes (each pitch of a
 -- chord counts) and the score's length in seconds, before release and reverb tails. It

@@ -54,10 +54,10 @@ runCommand command = case command of
   Render input output opts -> renderTo opts input output
   Play input opts -> playNow opts input
   ExportMidi input output -> do
-    doc <- readDocument input
+    doc <- readViewDocument input
     orDie (midi (performance doc) (score doc)) >>= BL.writeFile output
   ExportSheet input output opts -> do
-    doc <- readDocument input
+    doc <- readViewDocument input
     let reading = plain {showMarks = optMarks opts, flatBars = optFlat opts}
         perf = performance doc
         music = score doc
@@ -66,7 +66,7 @@ runCommand command = case command of
       Just file | takeExtension file == ".html" -> orDie (numericHtml reading perf music) >>= writeFile file
                 | otherwise -> orDie (numericPage reading perf music) >>= writeFile file
   ExportStaff input output opts -> do
-    doc <- readDocument input
+    doc <- readViewDocument input
     let view = (sheetView doc) {numbers = optNumbers opts}
     text <- orDie (engraveWith StaffOptions {staffDynamics = optDynamics opts, staffLegends = [(n, legendKind k) | (n, k) <- optLegends opts]} (performance doc) view (score doc))
     writeFile output text
@@ -121,6 +121,11 @@ playNow opts input = do
       case pickPlayer os available wav of
         Just (player, playerArgs) -> callProcess player playerArgs
         Nothing -> pure ()
+
+readViewDocument :: FilePath -> IO Document
+readViewDocument path = do
+  dirs <- sampleDirs
+  loadViewDocument dirs path >>= orDie
 
 -- | A document with the recordings it names, found next to it or under each
 -- directory in NEOMUSIC_SAMPLES.

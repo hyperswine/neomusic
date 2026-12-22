@@ -237,6 +237,7 @@ data Contour
   | Cycles Wave Double          -- ^ a unit sine or square, this many cycles over the note
   | Contour :+. Contour
   | Contour :*. Contour
+  | Sections [(Double, Double, Contour)] -- ^ local curves over half-open intervals, zero in gaps
   | Warp [ClockSegment] Contour -- ^ elapsed position to musical position
   deriving (Eq, Show)
 infixl 6 :+.
@@ -304,6 +305,7 @@ contourAt :: Contour -> Double -> Double
 contourAt c u = case c of
   Flat x -> x
   Warp clock curve -> contourAt curve (clockPosition clock u)
+  Sections spans -> sectionAt spans
   Breaks ps -> breaksAt ps
   Cycles w n ->
     let phase = n * u
@@ -313,6 +315,11 @@ contourAt c u = case c of
   a :+. b -> contourAt a u + contourAt b u
   a :*. b -> contourAt a u * contourAt b u
   where
+    sectionAt [] = 0
+    sectionAt ((a, b, curve) : more)
+      | u < a = 0
+      | u < b = contourAt curve ((u - a) / (b - a))
+      | otherwise = sectionAt more
     breaksAt [] = 0
     breaksAt ((u0, y0) : more)
       | u <= u0 = y0
@@ -327,6 +334,9 @@ contourBounds :: Contour -> (Double, Double)
 contourBounds c = case c of
   Flat x -> (x, x)
   Warp _ curve -> contourBounds curve
+  Sections spans ->
+    let bounds = [contourBounds curve | (_, _, curve) <- spans]
+    in (minimum (0 : map fst bounds), maximum (0 : map snd bounds))
   Breaks [] -> (0, 0)
   Breaks ps -> (minimum (map snd ps), maximum (map snd ps))
   Cycles _ _ -> (-1, 1)
@@ -339,6 +349,8 @@ validContour :: Contour -> Bool
 validContour c = case c of
   Flat x -> finite x
   Warp clock curve -> validClock clock && validContour curve
+  Sections spans -> and [prev <= a && a < b && unitRange b && validContour curve
+                       | (prev, (a, b, curve)) <- zip (0 : [end | (_, end, _) <- spans]) spans]
   Breaks ps -> all (\(u, y) -> unitRange u && finite y) ps
   Cycles _ n -> finite n
   a :+. b -> validContour a && validContour b

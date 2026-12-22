@@ -4,6 +4,15 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 (`MAJOR.MAJOR.MINOR.PATCH`, so 1.0.0.0 is the first stable release). After
 1.0, every change starts as a GitHub issue; see `CONTRIBUTING.md`.
 
+## 1.0.3.0 (unreleased)
+
+- **Voice lines (#41).** Add quoted lyrics, syllable holds, sung voice folders,
+  SoulX-Singer rendering and the Harbour Lights example. Vocal timing and
+  expression follow the performed score. Pitch curves use a 50 Hz reference
+  and target. MIDI, numeric sheets and staff exports work without a singer.
+- Validate sung lines during both forms of `check`. Include the English demo
+  reference score and setup instructions in the source distribution.
+
 ## 1.0.2.0
 
 - **Tuplets on the staff (#38).** `export staff` writes rhythms off the 32nd-note grid
