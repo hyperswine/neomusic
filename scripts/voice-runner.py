@@ -22,6 +22,7 @@ from pathlib import Path
 
 ENGINE_VERSION = "soulx-singer-v2"
 SAMPLE_RATE = 24000
+FRAME_RATE = 50.0  # 24000 Hz / 480-sample hop
 
 # Fillers checked before CMUdict / g2p_en (g2p_en reads "mmm" as "mem").
 FILLERS = {
@@ -102,11 +103,13 @@ def phrase_cache_key(
     voice_prompt: dict,
     phrase: dict,
     device: str,
+    humanize_f0: bool = True,
 ) -> str:
     payload = {
         "engine_version": engine_version,
         "weights": weights_fp,
         "device": device,
+        "humanize_f0": bool(humanize_f0),
         "voice_wav_sha256": voice_wav_hash,
         "voice_prompt": canonical_phrase(voice_prompt),
         "phrase": canonical_phrase(phrase),
@@ -165,6 +168,157 @@ def prompt_with_f0(prompt: dict) -> dict:
         frames.extend([hz] * (math.ceil(end * 50 - 0.5) - len(frames)))
     frames.extend([0.0] * (math.ceil(end * 50) - len(frames)))
     return {**prompt, "f0": frames}
+
+
+def _hz_to_cents(hz: float) -> float:
+    return 1200.0 * math.log2(hz / 440.0)
+
+
+def _cents_to_hz(cents: float) -> float:
+    return 440.0 * (2.0 ** (cents / 1200.0))
+
+
+def _smooth_step(x: float) -> float:
+    """Raised-cosine ease on [0, 1]."""
+    x = max(0.0, min(1.0, x))
+    return 0.5 - 0.5 * math.cos(math.pi * x)
+
+
+def humanize_f0_contour(f0: list, seed: int = 0) -> list:
+    """Turn rigid, flat 50 Hz MIDI-stepped F0 contours into smoother sung curves.
+
+    Preserves every unvoiced frame (0.0) and the exact frame count while:
+    - easing sharp pitch steps (>= 50 cents) across ~2-4 frames in log-frequency
+      space so SoulX-Singer glides through its 20-cent bins instead of snapping,
+    - adding a gentle onset scoop (~25 cents flat -> 0 over ~60 ms) after rests,
+    - adding subtle delayed vibrato (5.1-5.5 Hz, up to +/-16-20 cents after 260 ms)
+      only on flat sustained segments (std < 3 cents) so authored vibrato or
+      bends stay untouched.
+    """
+    n = len(f0)
+    if n < 2:
+        return list(f0)
+    vals = [float(x) for x in f0]
+    cents = [_hz_to_cents(x) if x > 0.0 else None for x in vals]
+    rng = random.Random(seed)
+    out = list(cents)
+
+    # 1. Partition into contiguous voiced runs.
+    runs = []
+    i = 0
+    while i < n:
+        if cents[i] is None:
+            i += 1
+            continue
+        j = i
+        while j < n and cents[j] is not None:
+            j += 1
+        runs.append((i, j))
+        i = j
+
+    for r_start, r_end in runs:
+        # 2. Identify sharp note boundaries within the voiced run.
+        boundaries = [r_start]
+        for k in range(r_start + 1, r_end):
+            if abs(cents[k] - cents[k - 1]) >= 50.0:
+                boundaries.append(k)
+        boundaries.append(r_end)
+
+        # Gentle onset scoop after a rest on notes >= 0.24 s (12 frames).
+        first_end = boundaries[1]
+        if first_end - r_start >= 12:
+            scoop_frames = min(4, max(3, (first_end - r_start) // 5))
+            scoop_depth = 22.0 + 8.0 * rng.random()
+            for d in range(scoop_frames):
+                u = d / float(scoop_frames)
+                out[r_start + d] -= scoop_depth * (1.0 - _smooth_step(u))
+
+        # 3. Subtle delayed vibrato on flat sustained segments >= 0.56 s (28 frames).
+        for b_idx in range(len(boundaries) - 1):
+            s, e = boundaries[b_idx], boundaries[b_idx + 1]
+            seg_len = e - s
+            if seg_len < 28:
+                continue
+            body = cents[s + 2 : e - 1]
+            if not body:
+                continue
+            mean_c = sum(body) / len(body)
+            var_c = sum((c - mean_c) ** 2 for c in body) / len(body)
+            if math.sqrt(var_c) >= 3.0:
+                continue  # Already has authored bend or vibrato.
+            delay_frames = 13  # 260 ms
+            vib_rate_hz = 5.1 + 0.4 * rng.random()
+            vib_depth_cents = 16.0 + 4.0 * rng.random()
+            vib_phase = rng.uniform(0.0, 2.0 * math.pi)
+            for k in range(s + delay_frames, e):
+                t_sec = (k - (s + delay_frames)) / FRAME_RATE
+                ramp = _smooth_step(min(1.0, t_sec / 0.22))
+                out[k] += vib_depth_cents * ramp * math.sin(2.0 * math.pi * vib_rate_hz * t_sec + vib_phase)
+
+        # 4. Smooth step/leap transitions across internal boundaries (raised-cosine blend).
+        if len(boundaries) > 2:
+            snapshot = list(out)
+            for b_idx in range(1, len(boundaries) - 1):
+                b = boundaries[b_idx]
+                prev_seg_len = b - boundaries[b_idx - 1]
+                next_seg_len = boundaries[b_idx + 1] - b
+                jump = abs(cents[b] - cents[b - 1])
+                half = 2 if jump >= 500.0 else 1
+                left = min(half, max(0, prev_seg_len // 3))
+                right = min(half + 1, max(0, next_seg_len // 3))
+                if left == 0 and right == 0:
+                    continue
+                src_c = snapshot[b - left - 1] if b - left - 1 >= boundaries[b_idx - 1] else snapshot[b - 1]
+                dst_c = snapshot[b + right] if b + right < boundaries[b_idx + 1] else snapshot[b]
+                span = left + right + 1
+                for off in range(-left, right + 1):
+                    u = (off + left + 0.5) / float(span)
+                    w = _smooth_step(u)
+                    out[b + off] = src_c + (dst_c - src_c) * w
+
+    return [0.0 if c is None else _cents_to_hz(c) for c in out]
+
+
+def extract_prompt_f0(voice_wav: Path, fallback_prompt: dict) -> dict:
+    """Extract a real 50 Hz F0 contour for the reference prompt when available.
+
+    Checks a sidecar `<voice_wav>.f0.npy` (or `<stem>_f0.npy`) first, then tries
+    `pyworld` if installed in the SoulX venv. Falls back cleanly to
+    `prompt_with_f0(fallback_prompt)` when neither is available.
+    """
+    sidecars = [
+        voice_wav.with_name(voice_wav.name + ".f0.npy"),
+        voice_wav.with_name(voice_wav.stem + "_f0.npy"),
+    ]
+    for sc in sidecars:
+        if sc.is_file():
+            try:
+                import numpy as np
+                arr = np.load(str(sc)).astype(float).flatten()
+                if len(arr) > 0 and any(x > 0.0 for x in arr):
+                    return {**fallback_prompt, "f0": [float(x) for x in arr]}
+            except Exception:
+                pass
+
+    try:
+        import numpy as np
+        import pyworld as pw
+        import soundfile as sf
+        audio, sr = sf.read(str(voice_wav), dtype="float64")
+        if audio.ndim > 1:
+            audio = audio.mean(axis=1)
+        if sr != SAMPLE_RATE:
+            new_len = max(1, int(round(len(audio) * SAMPLE_RATE / sr)))
+            audio = np.interp(np.linspace(0, len(audio) - 1, new_len), np.arange(len(audio)), audio)
+        f0_pw, t = pw.harvest(audio, SAMPLE_RATE, frame_period=20.0)
+        f0_pw = pw.stonemask(audio, f0_pw, t, SAMPLE_RATE)
+        f0_vals = [float(x) if (math.isfinite(x) and x > 0.0) else 0.0 for x in f0_pw]
+        if any(x > 0.0 for x in f0_vals):
+            return {**fallback_prompt, "f0": f0_vals}
+    except Exception:
+        pass
+
+    return prompt_with_f0(fallback_prompt)
 
 
 def phrase_to_soulx_meta(phrase: dict, g2p_fn, index: str = "phrase", start_ms: int = 0) -> dict:
@@ -356,6 +510,7 @@ def synthesize_soulx_batch(
     voice_wav: Path,
     voice_prompt: dict,
     misses: list,
+    humanize_f0: bool = True,
 ) -> None:
     """Load SoulX-Singer once and synthesize every cache-miss phrase deterministically."""
     maybe_reexec_venv(paths["venv_python"])
@@ -386,7 +541,8 @@ def synthesize_soulx_batch(
         device=device,
     )
     g2p = G2p()
-    prompt_meta = phrase_to_soulx_meta(prompt_with_f0(voice_prompt), g2p, index="prompt")
+    prompt_entry = extract_prompt_f0(voice_wav, voice_prompt) if humanize_f0 else prompt_with_f0(voice_prompt)
+    prompt_meta = phrase_to_soulx_meta(prompt_entry, g2p, index="prompt")
     infer_prompt_data = data_processor.process(prompt_meta, str(voice_wav))
 
     for item in misses:
@@ -401,7 +557,11 @@ def synthesize_soulx_batch(
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(seed)
 
-        target_meta = phrase_to_soulx_meta(phrase, g2p, index=phrase.get("id", "phrase"))
+        effective_phrase = phrase
+        if humanize_f0 and control == "melody" and phrase.get("f0"):
+            effective_phrase = {**phrase, "f0": humanize_f0_contour(phrase["f0"], seed=seed)}
+
+        target_meta = phrase_to_soulx_meta(effective_phrase, g2p, index=phrase.get("id", "phrase"))
         infer_target_data = data_processor.process(target_meta, None)
         infer_data = {"prompt": infer_prompt_data, "target": infer_target_data}
         # SoulX silently replaces BOTH contours with zeros if either is absent.
@@ -442,11 +602,18 @@ def run_request(
     soulx_dir: Path,
     backend: str,
     device_override: str = None,
+    humanize_f0: bool = None,
 ) -> dict:
     if request.get("version") != 1:
         raise SystemExit(f"unsupported voice request version: {request.get('version')}")
     engine = request.get("engine", "soulx-singer")
     device = device_override or request.get("device") or os.environ.get("NEOMUSIC_SINGER_DEVICE") or "cpu"
+    if humanize_f0 is None:
+        env_h = os.environ.get("NEOMUSIC_F0_HUMANIZE")
+        if env_h is not None:
+            humanize_f0 = env_h.strip().lower() not in ("0", "false", "no", "off")
+        else:
+            humanize_f0 = bool(request.get("humanize_f0", True))
     voice = request.get("voice")
     if not isinstance(voice, dict) or "wav" not in voice or "prompt" not in voice:
         raise SystemExit("voice request must include voice.wav and voice.prompt")
@@ -475,7 +642,7 @@ def run_request(
     misses = []
     for idx, phrase in enumerate(phrases):
         pid = phrase.get("id", f"phrase-{idx}")
-        h = phrase_cache_key(ENGINE_VERSION, weights_fp, voice_wav_hash, voice_prompt, phrase, device)
+        h = phrase_cache_key(ENGINE_VERSION, weights_fp, voice_wav_hash, voice_prompt, phrase, device, humanize_f0=humanize_f0)
         seed = seed_from_hash(h)
         cache_path = cache_dir / f"{h}.wav"
         cached = cache_path.is_file() and cache_path.stat().st_size > 44
@@ -495,9 +662,12 @@ def run_request(
     if misses:
         if backend == "mock":
             for item in misses:
-                synthesize_mock(item["phrase"], item["seed"], item["cache_path"])
+                effective_phrase = item["phrase"]
+                if humanize_f0 and effective_phrase.get("control") == "melody" and effective_phrase.get("f0"):
+                    effective_phrase = {**effective_phrase, "f0": humanize_f0_contour(effective_phrase["f0"], seed=item["seed"])}
+                synthesize_mock(effective_phrase, item["seed"], item["cache_path"])
         else:
-            synthesize_soulx_batch(paths, device, voice_wav, voice_prompt, misses)
+            synthesize_soulx_batch(paths, device, voice_wav, voice_prompt, misses, humanize_f0=humanize_f0)
 
     results = []
     for item in planned:
@@ -526,6 +696,9 @@ def main(argv=None) -> int:
     parser.add_argument("--soulx-dir", default=None, help="SoulX-Singer installation directory.")
     parser.add_argument("--device", default=None, help="Device override (default: cpu).")
     parser.add_argument("--backend", choices=("soulx", "mock"), default="soulx", help="Synthesis backend.")
+    hgroup = parser.add_mutually_exclusive_group()
+    hgroup.add_argument("--humanize-f0", dest="humanize_f0", action="store_true", default=None, help="Smooth melody F0 cliffs and add subtle onset scoop/vibrato (default).")
+    hgroup.add_argument("--no-humanize-f0", dest="humanize_f0", action="store_false", help="Disable F0 humanization and real prompt F0 extraction (for A/B comparisons).")
     args = parser.parse_args(argv)
 
     if args.request == "-":
@@ -542,7 +715,7 @@ def main(argv=None) -> int:
     # The model loader and dependencies print progress on a cache miss.
     # Keep stdout exclusively for the one JSON response NeoMusic reads.
     with redirect_stdout(sys.stderr):
-        response = run_request(request, cache_dir, soulx_dir, args.backend, args.device)
+        response = run_request(request, cache_dir, soulx_dir, args.backend, args.device, humanize_f0=args.humanize_f0)
     json.dump(response, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0

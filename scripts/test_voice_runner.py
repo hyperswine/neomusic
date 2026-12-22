@@ -53,7 +53,7 @@ class VoiceRunnerTests(unittest.TestCase):
         self.prompt = sample_phrase("prompt", "ahh", 64)
 
     def test_model_progress_keeps_stdout_valid_json(self):
-        def noisy_loader(*args):
+        def noisy_loader(*args, **kwargs):
             print("Model initialized.")
             return {"version": 1, "phrases": []}
 
@@ -199,6 +199,58 @@ class VoiceRunnerTests(unittest.TestCase):
             Path(res_a["phrases"][0]["wav"]).read_bytes(),
             Path(res_b["phrases"][0]["wav"]).read_bytes(),
         )
+
+    def test_humanize_f0_smooths_steps_and_preserves_rests(self):
+        # 20 frames at 261.63 Hz (C4), 20 frames at 392.00 Hz (G4), 10 rest frames (0.0), 40 sustained frames at 329.63 Hz (E4).
+        f0 = [261.63] * 20 + [392.00] * 20 + [0.0] * 10 + [329.63] * 40
+        out = vr.humanize_f0_contour(f0, seed=42)
+        self.assertEqual(len(out), len(f0))
+        # Unvoiced frames remain exactly 0.0.
+        self.assertEqual(out[40:50], [0.0] * 10)
+        # Onset after rest starts slightly flat (gentle scoop).
+        self.assertLess(out[0], 261.63)
+        self.assertLess(out[50], 329.63)
+        # Jump at frame 20 (C4 -> G4) now passes through intermediate pitches.
+        self.assertGreater(out[19], 261.63 + 5.0)
+        self.assertLess(out[20], 392.00 - 5.0)
+        # Sustained flat E4 note gets subtle delayed vibrato (not dead flat).
+        tail = out[68:90]
+        self.assertGreater(max(tail) - min(tail), 1.5)
+        self.assertLess(max(tail) - min(tail), 12.0)
+
+    def test_humanize_f0_leaves_authored_vibrato_alone(self):
+        import math
+        # 40 frames with authored +/-35 cent vibrato at 4 Hz.
+        f0 = [440.0 * (2.0 ** ((35.0 * math.sin(2.0 * math.pi * 4.0 * i / 50.0)) / 1200.0)) for i in range(40)]
+        out = vr.humanize_f0_contour(f0, seed=7)
+        # After the brief onset scoop, authored vibrato values match closely.
+        for i in range(10, 40):
+            self.assertAlmostEqual(out[i], f0[i], places=4)
+
+    def test_humanize_toggle_changes_cache_key(self):
+        p = sample_phrase("h0", "ooh", 60)
+        p["control"] = "melody"
+        p["f0"] = [261.63] * 15 + [392.0] * 15
+        req = {
+            "version": 1,
+            "engine": "soulx-singer",
+            "device": "cpu",
+            "voice": {"wav": str(self.voice_wav), "prompt": self.prompt},
+            "phrases": [p],
+        }
+        r_on = vr.run_request(req, self.cache_dir, self.tmp, "mock", humanize_f0=True)
+        r_off = vr.run_request(req, self.cache_dir, self.tmp, "mock", humanize_f0=False)
+        self.assertNotEqual(r_on["phrases"][0]["hash"], r_off["phrases"][0]["hash"])
+        self.assertNotEqual(
+            Path(r_on["phrases"][0]["wav"]).read_bytes(),
+            Path(r_off["phrases"][0]["wav"]).read_bytes(),
+        )
+
+    def test_extract_prompt_f0_falls_back_cleanly(self):
+        # No sidecar and silent/minimal wav -> falls back to score-derived F0.
+        prompt = sample_phrase("prompt", "ahh", 69)
+        res = vr.extract_prompt_f0(self.voice_wav, prompt)
+        self.assertTrue(any(x > 0.0 for x in res["f0"]))
 
 
 if __name__ == "__main__":
