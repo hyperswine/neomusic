@@ -82,6 +82,7 @@ library
       , NeoMusic.Score
       , NeoMusic.Sheet
       , NeoMusic.Signal
+      , NeoMusic.Voice
   -- The prelude's text is an implementation detail of NeoMusic.Language: the
   -- prelude's definitions are documented as language (docs/REFERENCE.md), not
   -- as a Haskell value someone could depend on.
@@ -127,5 +128,6 @@ test-suite neomusic-test
     , NeoMusicScoreTests
     , NeoMusicTests
     , SamplesTests
+    , VoiceTests
   build-depends: neomusic, neomusic:cli, hedgehog >=1.5 && <1.8
   ghc-options: -threaded -rtsopts -with-rtsopts=-N

@@ -1,0 +1,511 @@
+#!/usr/bin/env python3
+"""External singing runner for NeoMusic voice lines (SoulX-Singer + phrase cache).
+
+Reads a JSON request describing a reference voice and one or more phrases,
+checks the content-addressed phrase cache first, and synthesizes only cache
+misses with deterministic seeding derived from each phrase's cache hash.
+Prints a JSON response to stdout with the cached WAV path for every phrase.
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+import random
+import shutil
+import struct
+import sys
+import tempfile
+import wave
+from pathlib import Path
+
+ENGINE_VERSION = "soulx-singer-v1"
+SAMPLE_RATE = 24000
+
+# Fillers checked before CMUdict / g2p_en (g2p_en reads "mmm" as "mem").
+FILLERS = {
+    "mmm": ["M"],
+    "mm": ["M"],
+    "hmm": ["HH", "M"],
+    "ooh": ["UW1"],
+    "ahh": ["AA1"],
+    "oh": ["OW1"],
+}
+
+
+def default_cache_dir() -> Path:
+    env = os.environ.get("NEOMUSIC_VOICE_CACHE")
+    if env:
+        return Path(env)
+    xdg = os.environ.get("XDG_CACHE_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".cache"
+    return base / "neomusic" / "voice-cache"
+
+
+def default_soulx_dir() -> Path:
+    env = os.environ.get("NEOMUSIC_SINGER_HOME")
+    if env:
+        return Path(env)
+    xdg = os.environ.get("XDG_DATA_HOME")
+    base = Path(xdg) if xdg else Path.home() / ".local" / "share"
+    return base / "soulx-singer"
+
+
+def file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        while True:
+            chunk = f.read(1 << 20)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def weights_fingerprint(model_path: Path) -> str:
+    """Fast content fingerprint for a multi-GB checkpoint: size + first/last 1 MiB."""
+    size = model_path.stat().st_size
+    h = hashlib.sha256()
+    h.update(str(size).encode("ascii"))
+    with model_path.open("rb") as f:
+        head = f.read(1 << 20)
+        h.update(head)
+        if size > (1 << 20):
+            f.seek(max(0, size - (1 << 20)))
+            h.update(f.read(1 << 20))
+    return f"size:{size}:sha256:{h.hexdigest()}"
+
+
+def canonical_phrase(phrase: dict) -> dict:
+    return {
+        "language": phrase.get("language", "English"),
+        "control": phrase.get("control", "score"),
+        "notes": [
+            {
+                "kind": n["kind"],
+                "word": n.get("word", ""),
+                "hyphen": bool(n.get("hyphen", False)),
+                "midi": int(n.get("midi", 0)),
+                "duration": round(float(n["duration"]), 6),
+            }
+            for n in phrase["notes"]
+        ],
+        "f0": [round(float(x), 4) for x in phrase.get("f0", [])],
+    }
+
+
+def phrase_cache_key(
+    engine_version: str,
+    weights_fp: str,
+    voice_wav_hash: str,
+    voice_prompt: dict,
+    phrase: dict,
+    device: str,
+) -> str:
+    payload = {
+        "engine_version": engine_version,
+        "weights": weights_fp,
+        "device": device,
+        "voice_wav_sha256": voice_wav_hash,
+        "voice_prompt": canonical_phrase(voice_prompt),
+        "phrase": canonical_phrase(phrase),
+    }
+    encoded = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def seed_from_hash(hex_hash: str) -> int:
+    return int(hex_hash[:8], 16) & 0x7FFFFFFF
+
+
+def is_vowel(phone: str) -> bool:
+    return bool(phone) and phone[-1] in ("0", "1", "2")
+
+
+def split_syllable_phonemes(phones: list, count: int):
+    """Split a word's ARPAbet phonemes across `count` hyphenated syllables.
+
+    Each syllable receives one vowel, with consonants between vowels assigned
+    to the later syllable. Returns None if there are fewer vowels than syllables.
+    """
+    if count <= 1:
+        return [phones]
+    vowel_indices = [i for i, p in enumerate(phones) if is_vowel(p)]
+    if len(vowel_indices) < count:
+        return None
+    chunks = []
+    start = 0
+    for idx in range(count - 1):
+        cut = vowel_indices[idx] + 1
+        chunks.append(phones[start:cut])
+        start = cut
+    chunks.append(phones[start:])
+    return chunks
+
+
+def lookup_word_phonemes(g2p_fn, word: str) -> list:
+    key = word.lower().strip()
+    if key in FILLERS:
+        return list(FILLERS[key])
+    phones = [p for p in g2p_fn(word) if p.strip() and p[0].isalpha()]
+    return phones if phones else ["AA1"]
+
+
+def phrase_to_soulx_meta(phrase: dict, g2p_fn, index: str = "phrase", start_ms: int = 0) -> dict:
+    """Convert a NeoMusic VoicePhrase into one SoulX-Singer metadata entry."""
+    notes = phrase["notes"]
+    # First resolve phonemes for every syllable note, grouping hyphen-joined chains.
+    syllable_phones = {}
+    i = 0
+    while i < len(notes):
+        note = notes[i]
+        if note["kind"] != "syllable":
+            i += 1
+            continue
+        chain = [i]
+        while notes[chain[-1]].get("hyphen", False):
+            # Advance past any holds attached to the current syllable to find the next syllable.
+            j = chain[-1] + 1
+            while j < len(notes) and notes[j]["kind"] == "hold":
+                j += 1
+            if j < len(notes) and notes[j]["kind"] == "syllable":
+                chain.append(j)
+            else:
+                break
+        if len(chain) == 1:
+            syllable_phones[chain[0]] = lookup_word_phonemes(g2p_fn, notes[chain[0]].get("word", ""))
+        else:
+            full_word = "".join(notes[idx].get("word", "") for idx in chain)
+            full_phones = lookup_word_phonemes(g2p_fn, full_word)
+            split = split_syllable_phonemes(full_phones, len(chain))
+            if split is not None:
+                for idx, chunk in zip(chain, split):
+                    syllable_phones[idx] = chunk
+            else:
+                for idx in chain:
+                    syllable_phones[idx] = lookup_word_phonemes(g2p_fn, notes[idx].get("word", ""))
+        i = chain[-1] + 1
+
+    text, phone, pitch, kind, dur = [], [], [], [], []
+    for idx, note in enumerate(notes):
+        dur.append(f"{float(note['duration']):.3f}")
+        k = note["kind"]
+        if k == "rest":
+            text.append("<SP>")
+            phone.append("<SP>")
+            pitch.append("0")
+            kind.append("1")
+        elif k == "hold":
+            if not text or text[-1] == "<SP>":
+                raise ValueError("hold note must follow a syllable")
+            text.append(text[-1])
+            phone.append(phone[-1])
+            pitch.append(str(int(note["midi"])))
+            kind.append("3")
+        elif k == "syllable":
+            word = note.get("word", "")
+            ph = syllable_phones[idx]
+            text.append(word)
+            phone.append("en_" + "-".join(ph))
+            pitch.append(str(int(note["midi"])))
+            kind.append("2")
+        else:
+            raise ValueError(f"unknown note kind: {k}")
+
+    total_ms = round(sum(float(d) for d in dur) * 1000)
+    f0_vals = phrase.get("f0", [])
+    f0_str = " ".join(f"{float(v):.2f}" for v in f0_vals) if f0_vals else ""
+    return {
+        "index": index,
+        "language": phrase.get("language", "English"),
+        "time": [start_ms, start_ms + total_ms],
+        "duration": " ".join(dur),
+        "text": " ".join(text),
+        "phoneme": " ".join(phone),
+        "note_pitch": " ".join(pitch),
+        "note_type": " ".join(kind),
+        "f0": f0_str,
+    }
+
+
+def write_wav_atomic(dest: Path, samples_int16: bytes, sample_rate: int = SAMPLE_RATE) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", suffix=".wav", dir=str(dest.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        with wave.open(str(tmp_path), "wb") as wf:
+            wf.setnchannels(1)
+            wf.setsampwidth(2)
+            wf.setframerate(sample_rate)
+            wf.writeframes(samples_int16)
+        os.replace(tmp_path, dest)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
+
+
+def copy_atomic(src: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", suffix=".wav", dir=str(dest.parent))
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        shutil.copyfile(src, tmp_path)
+        os.replace(tmp_path, dest)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink()
+        raise
+
+
+def synthesize_mock(phrase: dict, seed: int, dest: Path) -> None:
+    """Deterministic stdlib-only synth for tests and offline verification."""
+    rng = random.Random(seed)
+    phase = rng.uniform(0.0, 2.0 * math.pi)
+    frames = bytearray()
+    for note in phrase["notes"]:
+        n_samples = max(1, int(round(float(note["duration"]) * SAMPLE_RATE)))
+        if note["kind"] == "rest":
+            frames.extend(b"\x00\x00" * n_samples)
+        else:
+            midi = int(note["midi"])
+            hz = 440.0 * (2.0 ** ((midi - 69) / 12.0))
+            amp = 0.25 + 0.05 * rng.random()
+            step = 2.0 * math.pi * hz / SAMPLE_RATE
+            for i in range(n_samples):
+                env = min(1.0, i / 120.0, (n_samples - 1 - i) / 120.0) if n_samples > 240 else 1.0
+                val = int(max(-32767, min(32767, round(32767.0 * amp * env * math.sin(phase)))))
+                frames.extend(struct.pack("<h", val))
+                phase += step
+    write_wav_atomic(dest, bytes(frames), SAMPLE_RATE)
+
+
+def soulx_paths(soulx_dir: Path) -> dict:
+    repo = soulx_dir / "SoulX-Singer"
+    return {
+        "repo": repo,
+        "venv_python": soulx_dir / "venv" / "bin" / "python",
+        "model": repo / "pretrained_models" / "SoulX-Singer" / "model.pt",
+        "config": repo / "soulxsinger" / "config" / "soulxsinger.yaml",
+        "phoneset": repo / "soulxsinger" / "utils" / "phoneme" / "phone_set.json",
+    }
+
+
+def validate_soulx_install(paths: dict) -> None:
+    missing = [str(paths[k]) for k in ("repo", "model", "config", "phoneset") if not paths[k].exists()]
+    if missing:
+        raise SystemExit(
+            "SoulX-Singer is not installed or weights are missing:\n  "
+            + "\n  ".join(missing)
+            + "\nSet NEOMUSIC_SINGER_HOME or pass --soulx-dir to point at your SoulX-Singer directory."
+        )
+
+
+def maybe_reexec_venv(venv_python: Path) -> None:
+    try:
+        import torch  # noqa: F401
+        import g2p_en  # noqa: F401
+        return
+    except ImportError:
+        pass
+    if venv_python.exists() and Path(sys.executable).resolve() != venv_python.resolve():
+        os.execv(str(venv_python), [str(venv_python), *sys.argv])
+    raise SystemExit(
+        f"SoulX-Singer Python dependencies (torch, g2p_en) are not available in {sys.executable}"
+        + (f" and venv was not found at {venv_python}" if not venv_python.exists() else "")
+    )
+
+
+def synthesize_soulx_batch(
+    paths: dict,
+    device: str,
+    voice_wav: Path,
+    voice_prompt: dict,
+    misses: list,
+) -> None:
+    """Load SoulX-Singer once and synthesize every cache-miss phrase deterministically."""
+    maybe_reexec_venv(paths["venv_python"])
+
+    repo_str = str(paths["repo"])
+    if repo_str not in sys.path:
+        sys.path.insert(0, repo_str)
+
+    import numpy as np
+    import soundfile as sf
+    import torch
+    from g2p_en import G2p
+    from cli.inference import build_model
+    from soulxsinger.utils.data_processor import DataProcessor
+    from soulxsinger.utils.file_utils import load_config
+
+    config = load_config(str(paths["config"]))
+    model = build_model(
+        model_path=str(paths["model"]),
+        config=config,
+        device=device,
+        use_fp16=False,
+    )
+    data_processor = DataProcessor(
+        hop_size=config.audio.hop_size,
+        sample_rate=config.audio.sample_rate,
+        phoneset_path=str(paths["phoneset"]),
+        device=device,
+    )
+    g2p = G2p()
+    prompt_meta = phrase_to_soulx_meta(voice_prompt, g2p, index="prompt")
+    infer_prompt_data = data_processor.process(prompt_meta, str(voice_wav))
+
+    for item in misses:
+        phrase = item["phrase"]
+        seed = item["seed"]
+        dest = item["cache_path"]
+        control = phrase.get("control", "score")
+
+        random.seed(seed)
+        np.random.seed(seed)
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
+
+        target_meta = phrase_to_soulx_meta(phrase, g2p, index=phrase.get("id", "phrase"))
+        infer_target_data = data_processor.process(target_meta, None)
+        infer_data = {"prompt": infer_prompt_data, "target": infer_target_data}
+
+        with torch.no_grad():
+            generated_audio = model.infer(
+                infer_data,
+                auto_shift=False,
+                pitch_shift=0,
+                n_steps=config.infer.n_steps,
+                cfg=config.infer.cfg,
+                control=control,
+                use_fp16=False,
+            )
+
+        audio = generated_audio.squeeze().cpu().numpy().astype(np.float32)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(prefix=".tmp-", suffix=".wav", dir=str(dest.parent))
+        os.close(fd)
+        tmp_path = Path(tmp_name)
+        try:
+            sf.write(str(tmp_path), audio, config.audio.sample_rate)
+            os.replace(tmp_path, dest)
+        except Exception:
+            if tmp_path.exists():
+                tmp_path.unlink()
+            raise
+
+
+def run_request(
+    request: dict,
+    cache_dir: Path,
+    soulx_dir: Path,
+    backend: str,
+    device_override: str = None,
+) -> dict:
+    if request.get("version") != 1:
+        raise SystemExit(f"unsupported voice request version: {request.get('version')}")
+    engine = request.get("engine", "soulx-singer")
+    device = device_override or request.get("device") or os.environ.get("NEOMUSIC_SINGER_DEVICE") or "cpu"
+    voice = request.get("voice")
+    if not isinstance(voice, dict) or "wav" not in voice or "prompt" not in voice:
+        raise SystemExit("voice request must include voice.wav and voice.prompt")
+    voice_wav = Path(voice["wav"])
+    if not voice_wav.is_file():
+        raise SystemExit(f"voice reference audio not found: {voice_wav}")
+    voice_prompt = voice["prompt"]
+    phrases = request.get("phrases")
+    if not isinstance(phrases, list):
+        raise SystemExit("voice request must include a list of phrases")
+
+    if backend == "mock":
+        weights_fp = "mock-weights"
+        paths = None
+    elif backend == "soulx":
+        paths = soulx_paths(soulx_dir)
+        validate_soulx_install(paths)
+        weights_fp = weights_fingerprint(paths["model"])
+    else:
+        raise SystemExit(f"unknown backend: {backend}")
+
+    voice_wav_hash = file_sha256(voice_wav)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+
+    planned = []
+    misses = []
+    for idx, phrase in enumerate(phrases):
+        pid = phrase.get("id", f"phrase-{idx}")
+        h = phrase_cache_key(ENGINE_VERSION, weights_fp, voice_wav_hash, voice_prompt, phrase, device)
+        seed = seed_from_hash(h)
+        cache_path = cache_dir / f"{h}.wav"
+        cached = cache_path.is_file() and cache_path.stat().st_size > 44
+        entry = {
+            "id": pid,
+            "phrase": phrase,
+            "hash": h,
+            "seed": seed,
+            "cache_path": cache_path,
+            "cached": cached,
+            "output": phrase.get("output"),
+        }
+        planned.append(entry)
+        if not cached:
+            misses.append(entry)
+
+    if misses:
+        if backend == "mock":
+            for item in misses:
+                synthesize_mock(item["phrase"], item["seed"], item["cache_path"])
+        else:
+            synthesize_soulx_batch(paths, device, voice_wav, voice_prompt, misses)
+
+    results = []
+    for item in planned:
+        if item["output"]:
+            copy_atomic(item["cache_path"], Path(item["output"]))
+        results.append({
+            "id": item["id"],
+            "hash": item["hash"],
+            "seed": item["seed"],
+            "wav": str(item["cache_path"]),
+            "cached": item["cached"],
+        })
+
+    return {
+        "version": 1,
+        "engine": engine,
+        "cache_dir": str(cache_dir),
+        "phrases": results,
+    }
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="NeoMusic singing runner with deterministic seeding and phrase cache.")
+    parser.add_argument("--request", required=True, help="Path to JSON request file, or '-' for stdin.")
+    parser.add_argument("--cache-dir", default=None, help="Directory for cached phrase WAVs.")
+    parser.add_argument("--soulx-dir", default=None, help="SoulX-Singer installation directory.")
+    parser.add_argument("--device", default=None, help="Device override (default: cpu).")
+    parser.add_argument("--backend", choices=("soulx", "mock"), default="soulx", help="Synthesis backend.")
+    args = parser.parse_args(argv)
+
+    if args.request == "-":
+        raw = sys.stdin.read()
+    else:
+        raw = Path(args.request).read_text(encoding="utf-8")
+    try:
+        request = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"invalid voice request JSON: {exc}")
+
+    cache_dir = Path(args.cache_dir) if args.cache_dir else default_cache_dir()
+    soulx_dir = Path(args.soulx_dir) if args.soulx_dir else default_soulx_dir()
+    response = run_request(request, cache_dir, soulx_dir, args.backend, args.device)
+    json.dump(response, sys.stdout, indent=2)
+    sys.stdout.write("\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

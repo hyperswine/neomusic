@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Offline tests for voice-runner.py: phonemes, syllable splitting, seeding and phrase cache."""
+import importlib.util
+import json
+import tempfile
+import unittest
+import wave
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location("voice_runner", Path(__file__).with_name("voice-runner.py"))
+vr = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(vr)
+
+
+def fake_g2p(word: str):
+    table = {
+        "morning": ["M", "AO1", "R", "N", "IH0", "NG"],
+        "waterfall": ["W", "AO1", "T", "ER0", "F", "AO2", "L"],
+        "the": ["DH", "AH0"],
+        "tree": ["T", "R", "IY1"],
+        "line": ["L", "AY1", "N"],
+        "in": ["IH0", "N"],
+        "short": ["SH", "AO1", "R", "T"],
+        "sho": ["SH", "OW1"],
+        "rt": ["R", "T"],
+    }
+    return table.get(word.lower(), ["AA1"])
+
+
+def sample_phrase(pid="p0", word="ooh", midi=67):
+    return {
+        "id": pid,
+        "language": "English",
+        "control": "score",
+        "notes": [
+            {"kind": "syllable", "word": word, "hyphen": False, "midi": midi, "duration": 0.5},
+            {"kind": "hold", "word": "", "hyphen": False, "midi": midi + 2, "duration": 0.5},
+            {"kind": "rest", "word": "", "hyphen": False, "midi": 0, "duration": 0.25},
+        ],
+        "f0": [],
+    }
+
+
+class VoiceRunnerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.cache_dir = self.tmp / "cache"
+        self.voice_wav = self.tmp / "voice.wav"
+        vr.write_wav_atomic(self.voice_wav, b"\x00\x00" * 1200)
+        self.prompt = sample_phrase("prompt", "ahh", 64)
+
+    def test_fillers_take_precedence_over_g2p(self):
+        self.assertEqual(vr.lookup_word_phonemes(fake_g2p, "mmm"), ["M"])
+        self.assertEqual(vr.lookup_word_phonemes(fake_g2p, "MM"), ["M"])
+        self.assertEqual(vr.lookup_word_phonemes(fake_g2p, "hmm"), ["HH", "M"])
+        self.assertEqual(vr.lookup_word_phonemes(fake_g2p, "Ooh"), ["UW1"])
+        self.assertEqual(vr.lookup_word_phonemes(fake_g2p, "ahh"), ["AA1"])
+        self.assertEqual(vr.lookup_word_phonemes(fake_g2p, "oh"), ["OW1"])
+
+    def test_hyphenated_syllable_splitting(self):
+        # Consonants between vowels go to the later syllable.
+        self.assertEqual(
+            vr.split_syllable_phonemes(["M", "AO1", "R", "N", "IH0", "NG"], 2),
+            [["M", "AO1"], ["R", "N", "IH0", "NG"]],
+        )
+        self.assertEqual(
+            vr.split_syllable_phonemes(["W", "AO1", "T", "ER0", "F", "AO2", "L"], 3),
+            [["W", "AO1"], ["T", "ER0"], ["F", "AO2", "L"]],
+        )
+        # Fewer vowels than syllables returns None so caller falls back per piece.
+        self.assertIsNone(vr.split_syllable_phonemes(["SH", "AO1", "R", "T"], 2))
+
+    def test_phrase_to_soulx_meta_handles_holds_rests_and_hyphens(self):
+        phrase = {
+            "id": "line1",
+            "language": "English",
+            "control": "score",
+            "notes": [
+                {"kind": "syllable", "word": "ooh", "hyphen": False, "midi": 67, "duration": 1.0},
+                {"kind": "hold", "word": "", "hyphen": False, "midi": 69, "duration": 0.5},
+                {"kind": "rest", "word": "", "hyphen": False, "midi": 0, "duration": 0.5},
+                {"kind": "syllable", "word": "morn", "hyphen": True, "midi": 64, "duration": 0.5},
+                {"kind": "syllable", "word": "ing", "hyphen": False, "midi": 64, "duration": 1.0},
+                {"kind": "syllable", "word": "mmm", "hyphen": False, "midi": 62, "duration": 1.0},
+            ],
+            "f0": [],
+        }
+        meta = vr.phrase_to_soulx_meta(phrase, fake_g2p, index="line1")
+        self.assertEqual(meta["text"], "ooh ooh <SP> morn ing mmm")
+        self.assertEqual(meta["phoneme"], "en_UW1 en_UW1 <SP> en_M-AO1 en_R-N-IH0-NG en_M")
+        self.assertEqual(meta["note_pitch"], "67 69 0 64 64 62")
+        self.assertEqual(meta["note_type"], "2 3 1 2 2 2")
+        self.assertEqual(meta["time"], [0, 4500])
+
+    def test_deterministic_seeding_and_phrase_cache(self):
+        req = {
+            "version": 1,
+            "engine": "soulx-singer",
+            "device": "cpu",
+            "voice": {"wav": str(self.voice_wav), "prompt": self.prompt},
+            "phrases": [sample_phrase("p0", "ooh", 67), sample_phrase("p1", "ahh", 69)],
+        }
+        res1 = vr.run_request(req, self.cache_dir, self.tmp, "mock")
+        self.assertEqual([p["cached"] for p in res1["phrases"]], [False, False])
+        wav0_bytes = Path(res1["phrases"][0]["wav"]).read_bytes()
+        with wave.open(res1["phrases"][0]["wav"], "rb") as wf:
+            self.assertEqual(wf.getframerate(), 24000)
+            self.assertEqual(wf.getnchannels(), 1)
+            self.assertGreater(wf.getnframes(), 0)
+
+        # Second identical request hits cache for both phrases.
+        res2 = vr.run_request(req, self.cache_dir, self.tmp, "mock")
+        self.assertEqual([p["cached"] for p in res2["phrases"]], [True, True])
+        self.assertEqual(res1["phrases"][0]["hash"], res2["phrases"][0]["hash"])
+        self.assertEqual(res1["phrases"][0]["seed"], res2["phrases"][0]["seed"])
+        self.assertEqual(Path(res2["phrases"][0]["wav"]).read_bytes(), wav0_bytes)
+
+        # Editing phrase 1 invalidates only phrase 1; phrase 0 stays cached.
+        req_edited = json.loads(json.dumps(req))
+        req_edited["phrases"][1]["notes"][0]["midi"] = 72
+        res3 = vr.run_request(req_edited, self.cache_dir, self.tmp, "mock")
+        self.assertEqual([p["cached"] for p in res3["phrases"]], [True, False])
+        self.assertEqual(res3["phrases"][0]["hash"], res1["phrases"][0]["hash"])
+        self.assertNotEqual(res3["phrases"][1]["hash"], res1["phrases"][1]["hash"])
+
+        # Re-rendering into a fresh cache produces byte-identical audio (deterministic seed).
+        fresh_cache = self.tmp / "cache2"
+        res_fresh = vr.run_request(req, fresh_cache, self.tmp, "mock")
+        self.assertEqual(Path(res_fresh["phrases"][0]["wav"]).read_bytes(), wav0_bytes)
+
+        # Changing voice.wav invalidates the cache.
+        vr.write_wav_atomic(self.voice_wav, b"\x01\x00" * 1200)
+        res_new_voice = vr.run_request(req, self.cache_dir, self.tmp, "mock")
+        self.assertEqual([p["cached"] for p in res_new_voice["phrases"]], [False, False])
+        self.assertNotEqual(res_new_voice["phrases"][0]["hash"], res1["phrases"][0]["hash"])
+
+
+if __name__ == "__main__":
+    unittest.main()
