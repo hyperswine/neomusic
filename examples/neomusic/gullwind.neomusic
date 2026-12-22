@@ -1,0 +1,197 @@
+-- Gullwind: an original town theme, a harbor on a breezy morning.
+-- F major, 4/4, 128 BPM, 50 bars.
+-- The motif: a dotted pickup (sol la) into 3+3+2, do' la sol | fa re' do':
+-- a falling third, then a sixth that lifts. The 3+3+2 also drives the harp
+-- accents, the bass and the chorus kick.
+-- 1-4 harp ripples over a Mixolydian sway (F, Eb/F) | 5-12 flute theme |
+-- 13-20 theme with violins, cadence | 21-28 clarinet bridge (Dm7 Bbmaj7 Gm7
+-- Bbm6 F/A Abmaj7) and a timpani lift | 29-36 chorus on IV-V-iii-vi |
+-- 37-44 chorus again, closing through Bbm6 | 45-50 the sway, the motif on
+-- glockenspiel, home.
+-- Needs NEOMUSIC_SAMPLES with VSCO 2 CE, Salamander and Big Rusty Drums.
+
+tempo 128
+tuning 12 at C4
+meter 4
+key F
+
+sound fluteS = gain ((0.45 + 0.55 * velocity) * adsr 0.03 0 1 0.35) sampled "vsco/flute.sfz"
+sound clarS  = gain ((0.45 + 0.55 * velocity) * adsr 0.04 0 1 0.3) sampled "vsco/clarinet.sfz"
+sound vlnS   = gain ((0.45 + 0.55 * velocity) * adsr 0.09 0 1 0.5) sampled "vsco/violins.sfz"
+sound padS   = gain ((0.45 + 0.55 * velocity) * adsr 0.3 0 1 0.5) sampled "vsco/strings.sfz"
+sound harpS  = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 1.5) sampled "vsco/harp.sfz"
+sound pianoS = gain ((0.6 + 0.4 * velocity) * adsr 0.001 0 1 0.12) sampled "acoustic/salamander.sfz"
+             + releases "acoustic/salamander.sfz"
+sound hornS  = gain ((0.45 + 0.55 * velocity) * adsr 0.06 0 1 0.45) sampled "vsco/horn.sfz"
+sound pizzS  = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 0.7) sampled "vsco/bass-pizz.sfz"
+sound glockS = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 2) sampled "vsco/glockenspiel.sfz"
+sound rollS  = gain ((0.45 + 0.55 * velocity) * adsr 0.05 0 1 0.6) sampled "vsco/timpani-roll.sfz"
+sound timpS  = gain ((0.5 + 0.5 * velocity) * adsr 0.001 0 1 1.5) sampled "vsco/timpani.sfz"
+sound cymS   = sampled "vsco/sus-cymbal.sfz"
+sound triS   = sampled "vsco/triangle.sfz"
+sound shakeS = gain (velocity * adsr 0.001 0 1 0.06) sampled "vsco/tambourine-shake.sfz"
+sound kickS  = sampled "rock/kick.sfz"
+sound stickS = sampled "rock/sidestick.sfz"
+reverb space "rooms/jack-lyons/jack-lyons-lp2-stereo.wav" wet 0.34 predelay 0
+master rate 44100 bits 24 peak 0.8 tail 4
+
+instrument flute = fluteS gain 2.2 pan -0.12 send 0.42 staff treble
+instrument clar  = clarS gain 3.6 pan 0.18 send 0.45 staff treble
+instrument vln   = vlnS gain 4 pan -0.3 send 0.45 staff treble
+instrument pad   = padS gain 1.57 send 0.55 staff bass
+instrument harp  = harpS gain 4.4 pan 0.32 send 0.4 staff bass
+instrument piano = pianoS gain 0.72 pan 0.12 send 0.35 staff treble
+instrument horn  = hornS gain 1.8 pan 0.25 send 0.55 staff bass
+instrument bass  = pizzS gain 6.5 pan 0.04 send 0.25 staff bass
+instrument glock = glockS gain 10 pan 0.22 send 0.5 staff treble
+instrument roll  = rollS gain 1.4 send 0.5 staff bass
+instrument timp  = timpS gain 2 send 0.5 staff bass
+instrument cym   = cymS gain 0.7 pan -0.2 send 0.5 pitch 49
+instrument tri   = triS gain 3 pan 0.3 send 0.55 pitch 81
+instrument shake = shakeS gain 12 pan -0.25 send 0.3 pitch 54
+instrument kick  = kickS gain 2.1 send 0.12 pitch 36
+instrument stick = stickS gain 2.7 pan 0.12 send 0.2 pitch 37
+
+-- The motif.
+pick = 19:3/4 21:1/4
+m1 = 24:3/2 21:3/2 19:1
+m2 = 17:3/2 26:3/2 24:1
+
+themeA  = m1 m2 21:3/2 16:3/2 19:1  17:3/2 16:1/2 14:1 pick
+          22:3/2 19:3/2 17:1  m2  21:3/2 19:1/2 17:1/2 19:3/2  17:2 _:1 pick
+themeA2 = m1 m2 21:3/2 16:3/2 19:1  17:3/2 16:1/2 14:1 pick
+          22:3/2 26:3/2 24:1  22:3/2 21:1/2 19:1 16:1  17:4 _:4
+-- Violins under the second statement: a guide-tone line falling by step.
+counter = 12:4 9:4 7:4 5:4 14:4 12:2 10:2 9:4 9:2 _:2
+-- Bridge: the motif's rhythm turned upward, the Db of Bbm6, the motif low.
+bridgeMel = 9:3/2 12:3/2 14:1  17:2 14:1 12:1  10:3/2 14:3/2 17:1  17:2 13:1 12:1
+            12:3/2 9:3/2 7:1  12:3/2 15:3/2 19:1
+-- Chorus: 3+3+2 stretched to bars, each long note arriving a beat early.
+ch1 = 26:3 24:3 21:2  28:3 26:3 21:2  22:1 26:1 29:4 28:1 26:1  m1  21:3/2 19:1/2 17:1 pick
+ch2 = 26:3 24:3 21:2  28:3 26:3 21:2  22:1 26:1 29:4 25:1 24:5/2 21:3/2 19:1  17:4
+horn1 = 2:4 4:4 4:2 0:2 2:2 5:2 2:2 -2:2 5:2 4:2 5:2 9:2 7:2 5:2
+horn2 = 2:4 4:4 4:2 0:2 2:2 5:2 2:2 5:2 5:2 1:2 0:2 -3:2 -3:4
+
+-- Harp: one bar rising through the chord, accented 3+3+2.
+rip #a #b #c #d #e #f #g #h = [a vel 0.82 [b c] d vel 0.82 [e f] g vel 0.82 [h]]:1/2
+slow #a #b #c #d = [a b c d]
+hF   = rip -19 -12 -5 -3 0 5 7 9
+hEbF = rip -19 -9 -5 -2 3 5 7 10
+hBb  = rip -14 -7 -3 0 2 5 9 12
+hAm  = rip -15 -8 -5 0 4 7 9 12
+hDm  = rip -22 -15 -7 -3 0 4 5 9
+hGm  = rip -17 -10 -7 -2 2 5 9 10
+hC9  = rip -12 -5 -2 0 2 7 10 12
+hBbC = rip -12 -5 -2 2 5 7 10 12
+hBbm = rip -14 -7 -5 1 5 7 10 13
+hC   = rip -12 -5 0 2 4 7 12 14
+
+-- Bass pizzicato: root, fifth, octave on 1, the and of 2, and 4.
+pz #r #f #o = [r:3/2 f:3/2 o:1]
+bF   = pz -31 -24 -19
+bEbF = pz -31 -21 -19
+-- The same roots an octave up, lighter, for the intro, theme and close.
+lF   = pz -19 -12 -7
+lEbF = pz -19 -9 -7
+lBb  = pz -14 -7 -2
+lAm  = pz -15 -8 -3
+lGm  = pz -17 -10 -5
+bBb  = pz -26 -19 -14
+bAm  = pz -27 -20 -15
+bDm  = pz -22 -15 -10
+bGm  = pz -29 -22 -17
+bC   = pz -24 -17 -12
+
+-- Strings pad and piano voicings.
+pF   = (-12 -7 -3 0 7)
+pEbF = (-9 -5 -2 3 5)
+pBb  = (-14 -10 -7 -3 2)
+pAm  = (-15 -8 -5 0 4)
+pDm  = (-10 -7 -3 0 5)
+pGm  = (-17 -10 -7 -2 2)
+pCs  = (-12 -7 -5 -2 2)
+pC7  = (-12 -8 -5 -2 2)
+pBbm = (-14 -11 -7 -5 5)
+pFA  = (-15 -7 -3 0 5)
+pAb  = (-16 -9 -5 0 3)
+pC   = (-12 -5 0 2 4)
+kBb  = (2 5 9 12)
+kC   = (2 4 7 12)
+kAm  = (0 4 7 9)
+kDm  = (0 4 5 9)
+kGm  = (2 5 7 10)
+kC7  = (2 4 7 10)
+kF   = (0 5 7 9)
+kBbm = (1 5 7 10)
+cp c = gate 0.55 [c:3/2 c:3/2 c:1]
+
+sh = [vel 0.9 [0] vel 0.55 [0 0] vel 0.85 [0] vel 0.55 [0 0] vel 0.8 [0] vel 0.55 [0]]:1/2
+k332 = 0:3/2 0:3/2 0:1
+
+conductor: _:188 rit 0.62 [_:12]
+
+flute: humanize 7 [_:15 vel 0.6 [pick]
+  vel 0.62 [themeA]
+  vel 0.7 [themeA2]
+  _:31 vel 0.7 [pick]
+  vel 0.82 [ch1]
+  vel 0.86 [ch2]
+  _:16 vel 0.4 [21:4]]
+
+clar: humanize 11 [_:80 vel 0.62 [bridgeMel] cresc 0.6 0.8 [17:4 17:2 16:2]]
+
+vln: humanize 13 [_:48 level 1.7 [vel 0.45 [counter]]
+  _:24 cresc 0.4 0.7 [12:4 14:2 16:2]
+  vel 0.75 [[ch1] - 12]
+  vel 0.8 [[ch2] - 12]]
+
+horn: humanize 17 [_:112 vel 0.6 [horn1] vel 0.66 [horn2]]
+
+harp: humanize 19 [
+  vel 0.5 [hF hEbF hF hEbF]
+  vel 0.55 [hF hBb hAm hDm hGm hC9 hF hBbC]
+  vel 0.58 [hF hBb hAm hDm hGm hC9 hF hF]
+  vel 0.48 [slow -22 -15 -7 0  slow -26 -19 -10 -3  slow -29 -22 -14 -7  slow -26 -19 -11 -5
+            slow -27 -19 -12 -3  slow -28 -21 -12 -5]
+  cresc 0.5 0.78 [slow -24 -17 -10 -2  -24:1 -12:1 [-12 -10 -7 -5 -2 0 2 5 7 10 12 14 17 19 22 24]:1/8]
+  vel 0.65 [hBb hC hAm hDm hGm hC9 hF hBbC]
+  vel 0.68 [hBb hC hAm hDm hGm hBbm hF hF]
+  vel 0.45 [hF hEbF hF hEbF]
+  vel 0.5 [pedal [[-31 -19 -12 -7 -3 0 5 7 9 12 17 19 21 24]:1/8 _:25/4]]]
+
+pad: humanize 23 [
+  vel 0.35 [pF:4 pEbF:4 pF:4 pEbF:4]
+  vel 0.4 [pF:4 pBb:4 pAm:4 pDm:4 pGm:4 pCs:2 pC7:2 pF:4 pCs:4]
+  vel 0.45 [pF:4 pBb:4 pAm:4 pDm:4 pGm:4 pCs:2 pC7:2 pF:4 pF:4]
+  vel 0.46 [pDm:4 pBb:4 pGm:4 pBbm:4 pFA:4 pAb:4] cresc 0.4 0.49 [pCs:4 pCs:2 pC7:2]
+  level 0.28 [vel 0.6 [pBb:4 pC:4 pAm:4 pDm:4 pGm:4 pCs:2 pC7:2 pF:4 pCs:4]]
+  level 0.3 [vel 0.64 [pBb:4 pC:4 pAm:4 pDm:4 pGm:4 pBbm:4 pF:4 pF:4]]
+  vel 0.35 [pF:4 pEbF:4 pF:4 pEbF:4 pF:8]]
+
+piano: humanize 29 [
+  vel 0.35 [pedal [(12 17 19 21):4] pedal [(10 15 17 19):4] pedal [(12 17 19 21):4] pedal [(10 15 17 19):4]]
+  _:96
+  vel 0.5 [cp kBb cp kC cp kAm cp kDm cp kGm gate 0.55 [kGm:3/2 kC7:3/2 kC7:1] cp kF cp kGm]
+  vel 0.54 [cp kBb cp kC cp kAm cp kDm cp kGm cp kBbm cp kF pedal [kF:4]]
+  vel 0.32 [pedal [(12 17 19 21):4] pedal [(10 15 17 19):4] pedal [(12 17 19 21):4] pedal [(10 15 17 19):4]]
+  vel 0.4 [pedal [(-19 -12 -7 0 5 7 9 12):8]]]
+
+bass: humanize 31 [
+  _:8 vel 0.5 [lF lEbF]
+  vel 0.55 [lF lBb lAm bDm lGm bC lF bC]
+  vel 0.6 [lF lBb lAm bDm lGm bC lF lF]
+  vel 0.48 [[-22:3/2 -15:5/2] [-26:3/2 -19:5/2] [-29:3/2 -22:5/2] [-26:3/2 -19:5/2]
+            [-27:3/2 -19:5/2] [-28:3/2 -21:5/2] [-24:3/2 -17:5/2]] cresc 0.5 0.7 [-24:2 -24:1 -12:1]
+  vel 0.7 [bBb bC bAm bDm bGm bC bF bC]
+  vel 0.72 [bBb bC bAm bDm bGm bBb bF -31:4]
+  vel 0.45 [lF lEbF lF lEbF -19:8]]
+
+glock: humanize 37 [_:144 vel 0.5 [[ch2] + 12] vel 0.65 [[m1] + 12] _:4 vel 0.55 [[m1] + 12] _:4 vel 0.4 [36:8]]
+
+shake: humanize 41 [_:16 vel 0.3 [gate 0.6 [[sh]*8]] vel 0.42 [gate 0.6 [[sh]*8]] _:32 vel 0.5 [gate 0.6 [[sh]*16]]]
+kick: humanize 43 [_:112 vel 0.5 [[k332]*8] vel 0.56 [[k332]*7 0:4]]
+stick: humanize 47 [_:112 vel 0.4 [[_:1 0:1 _:1 0:1]*16]]
+tri: humanize 53 [vel 0.4 [0:48] vel 0.6 [0:64] vel 0.7 [0:32] vel 0.7 [0:32] vel 0.5 [0:16] vel 0.45 [0:8]]
+cym: humanize 59 [_:104 cresc 0.06 0.45 [[0:1/4]*32] vel 0.75 [0:32] vel 0.62 [0:32] _:16 vel 0.25 [0:8]]
+roll: _:104 cresc 0.2 0.85 [-12:8]
+timp: humanize 61 [_:112 vel 0.7 [-14:32] vel 0.65 [-14:32] _:16 vel 0.45 [-19:8]]

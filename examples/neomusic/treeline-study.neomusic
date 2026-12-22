@@ -1,0 +1,92 @@
+-- Treeline: a style study for solo piano. D major, 4/4, 130 BPM, 46 bars.
+-- Built on the plan of a game town theme's piano arrangement (a low tonic
+-- pedal swaying between I and IV, flowing broken chords, a falling bass, a
+-- borrowed-chord bridge, a lift into a I-IV-V climax). Melody and left-hand
+-- figures are new; nothing is transcribed.
+-- 1-4 left hand alone | 5-12 theme | 13-20 falling bass | 21-28 bridge
+-- (iv, bVI, bVII and a pentatonic sweep) | 29-42 climax | 43-46 close.
+-- Needs NEOMUSIC_SAMPLES with Salamander: scripts/fetch-samples.py.
+
+tempo 130
+tuning 12 at C4
+meter 4
+key D
+
+sound damper = gain ((0.6 + 0.4 * velocity) * adsr 0.001 0 1 0.12) sampled "acoustic/salamander.sfz"
+             + releases "acoustic/salamander.sfz"
+sound pedalUpS = sampled "acoustic/salamander-pedal-up.sfz"
+reverb space "rooms/jack-lyons/jack-lyons-lp2-stereo.wav" wet 0.3 predelay 0
+master rate 44100 bits 24 peak 0.8 tail 4
+
+instrument rh  = damper gain 1.5 pan 0.12 send 0.36 staff treble
+instrument lh  = damper gain 0.85 pan -0.12 send 0.4 staff bass
+instrument ped = pedalUpS gain 14 send 0.2 pitch 64
+
+-- One bar of left hand under one pedal: a low note, then the chord's upper
+-- notes up and back, accented 3+3+2 (on 1, the and of 2, and 4).
+roll #b #f #u #v #w = pedal [b:1/2 vel 0.8 [f:1/2 u:1/2] v:1/2 vel 0.8 [w:1/2 v:1/2] u:1/2 vel 0.8 [f:1/2]]
+-- The same with the bass doubled an octave up, for the climax.
+big #b #f #u #v #w = pedal [[b & [b + 12]]:1/2 vel 0.8 [f:1/2 u:1/2] v:1/2 vel 0.8 [w:1/2 v:1/2] u:1/2 vel 0.8 [f:1/2]]
+
+-- The pedal sway: D(add9) and G over the same low D.
+dI  = roll -22 -15 -6 -3 4
+dIV = roll -22 -15 -5 -1 2
+
+-- Theme: up a sixth, a turn, and a long reach held across the beat.
+head = _:1/2 9:1/2 18:3/2 16:1/2
+a1 = head 14:1/2 16:5/2 18:1/2 21:3/2
+a2 = 23:1 21:1/2 19:3/2 18:1/2 16:2 14:1/2 11:2
+a3 = head 18:1/2 21:5/2 23:1/2 26:3/2
+a4 = 28:1 26:1/2 23:3/2 21:1/2 19:1/2 21:4
+
+-- Over the falling bass: three rising eighths into a long note, then an answer.
+b1 = _:1/2 9:1/2 14:1/2 18:5/2 16:1 13:1/2 16:1/2 21:2
+b2 = _:1/2 18:1/2 21:1/2 26:5/2 25:1 23:1/2 21:1/2 18:2
+b3 = _:1/2 14:1/2 18:1/2 23:5/2 21:1 18:1/2 21:1/2 26:2
+b4 = 28:1 26:1/2 23:1/2 19:7/2 18:1/2 16:2
+
+-- Bridge, low and close: G, D/F#, Gm, Gm6, Bb, C, and a sweep up to D.
+c1 = _:1/2 2:1/2 11:3/2 9:1/2 7:1/2 9:1/2 11:3/2 9:1/2 14:2
+c2 = _:1/2 2:1/2 9:3/2 6:1/2 4:1/2 6:1/2 9:3/2 4:1/2 13:2
+c3 = 14:2 10:1/2 9:1/2 7:1 _:1/2 7:1/2 10:1/2 14:1/2 16:2
+c4 = 17:3/2 14:1/2 12:1/2 14:1/2 17:1 19:2 [7 9 12 14 16 19 21 24]:1/4
+
+-- Climax, two bars a chord: D G Bm A G A D.
+d1 = 21:1/2 26:5/2 25:1/2 26:1/2 28:2 26:3/2 21:1/2
+d2 = 23:1/2 26:5/2 28:1/2 26:1/2 23:2 21:3/2 19:1/2
+d3 = 18:1/2 23:5/2 25:1/2 26:1/2 25:2 23:3/2 18:1/2
+d4 = 21:1/2 25:5/2 26:1/2 28:1/2 28:4
+d5 = 26:3 25:1/2 23:1/2 23:3/2 21:1/2 19:1 21:1
+d6 = 25:3 26:1/2 28:1/2 28:3/2 30:1/2 31:2
+d7 = 30:4 26:4
+climax = d1 d2 d3 d4 d5 d6 d7
+
+e1 = head 14:1/2 16:3/2 18:1/2 21:5/2
+
+cD  = big -34 -15 -6 -3 4
+cG  = big -29 -10 -3 -1 2
+cBm = big -25 -6 -1 2 6
+cA  = big -27 -8 -3 1 4
+
+conductor: _:172 rit 0.62 [_:12]
+
+rh: humanize 3 [_:16
+  vel 0.7 [a1 a2 a3 a4]
+  vel 0.66 [b1 b2 b3 b4]
+  vel 0.52 [c1 c2 c3] cresc 0.56 0.8 [c4]
+  vel 0.84 [[climax] & vel 0.8 [[climax] - 12]]
+  vel 0.46 [e1 pedal [14:1/8 18:1/8 21:1/8 26:61/8]]]
+
+lh: humanize 5 [
+  vel 0.42 [dI dI dIV dIV]
+  vel 0.42 [[dI dI dIV dIV]*2]
+  vel 0.42 [roll -10 -6 -3 2 4  roll -11 -8 -3 1 4  roll -13 -6 -3 2 6  roll -15 -6 -1 2 6
+            roll -17 -10 -6 -1 2  roll -18 -10 -3 2 6  roll -20 -13 -5 -1 2
+            pedal [-15:1/2 -8:1/2 -5:1/2 2:1/2] pedal [-15:1/2 -8:1/2 -5:1/2 1:1/2]]
+  vel 0.36 [roll -17 -10 -3 -1 2  roll -17 -10 -3 -1 2  roll -18 -10 -3 2 4  roll -18 -10 -3 2 4
+            roll -17 -10 -5 -2 2  roll -17 -10 -5 -2 4]
+  cresc 0.4 0.62 [roll -26 -19 -14 -10 0  roll -24 -17 -12 -8 2]
+  vel 0.7 [cD cD cG cG cBm cBm cA cA cG cG cA cA cD cD]
+  vel 0.32 [dI dIV pedal [-22:1/8 -15:1/8 -6:1/8 4:61/8]]]
+
+ped: humanize 13 [_:4 [0 _:3]*44]
