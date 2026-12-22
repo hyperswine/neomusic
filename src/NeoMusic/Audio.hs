@@ -3,7 +3,7 @@
 -- beats, scores or pieces. Every front end lowers to a 'Timeline' first.
 module NeoMusic.Audio
   ( -- * Voices
-    Voice(..), validVoice, validVoiceWith, percussive, expandClassic, voiceTail, reaching
+    Voice(..), validVoice, validVoiceWith, hasSung, percussive, expandClassic, voiceTail, reaching
   , Room(..)
     -- * Patches
   , Wave(..), Osc(..), Patch(..), validPatch
@@ -388,6 +388,7 @@ data Voice
   | Classic Patch                  -- ^ the subtractive voice: see 'expandClassic'
   | Sampled SampleSet              -- ^ recordings, chosen by pitch, velocity and take
   | Releases SampleSet             -- ^ the recordings that answer a note's end (@trigger=release@), played from note-off
+  | Sung FilePath                  -- ^ a singing voice folder (@voice.wav@ + @voice.neomusic@), synthesized per phrase
   deriving (Eq, Show)
 infixl 6 :&
 
@@ -453,6 +454,7 @@ validVoiceWith recordings voice = busShape voice >> case voice of
   Releases set -> when recordings $ do
     unless (any regionRelease (setRegions set)) (Left (setPath set ++ ": no regions with trigger=release"))
     recorded set
+  Sung dir -> when recordings $ unless (not (null dir)) (Left "sung voice path cannot be empty")
   where
     modOk m = unless (validMod m) (Left "voice modulations need finite values and positive times")
     recorded set = do
@@ -460,6 +462,22 @@ validVoiceWith recordings voice = busShape voice >> case voice of
       forM_ (setRegions set) $ \r -> let recording = regionRecording r in
         unless (length (recordingAudio recording) `elem` [1, 2])
           (Left (recordingPath recording ++ ": a recording must be mono or stereo"))
+
+-- | Whether a voice contains a 'Sung' source.
+hasSung :: Voice -> Bool
+hasSung voice = case voice of
+  Sung _ -> True
+  Gain _ v -> hasSung v
+  Bend _ v -> hasSung v
+  Lowpass _ _ v -> hasSung v
+  Highpass _ v -> hasSung v
+  Bandpass _ _ v -> hasSung v
+  Drive _ v -> hasSung v
+  Unison _ _ _ v -> hasSung v
+  Pan _ v -> hasSung v
+  Bus v -> hasSung v
+  a :& b -> hasSung a || hasSung b
+  _ -> False
 
 -- | Whether a voice sums its instrument's notes somewhere ('Bus').
 hasBus :: Voice -> Bool
@@ -537,6 +555,7 @@ percussive voice = case voice of
   Classic p -> percussive (expandClassic p)
   Sampled _ -> False
   Releases _ -> False
+  Sung _ -> False
 
 -- | How long a voice sounds after note-off. A gain that falls silent (its
 -- envelope released) ends everything under it; otherwise the longest release
@@ -813,6 +832,7 @@ planned mix (Timeline total ns) = do
       (Left "invalid note curve")
     unless (maybe True nonNegative (noteChoked v)) (Left "a note cannot be choked before it starts")
     validVoice (sound v)
+    when (hasSung (sound v)) (Left "sung voice must be synthesized before rendering (use neomusic render or NeoMusic.Voice.synthesizeTimeline)")
   let rate = mixRate mix
       fr = fromIntegral rate :: Double
   validMix mix
@@ -1250,6 +1270,7 @@ compileVoice fr gate vel seed takeNumber rng seeds onBus = build
         playing <- forM (chooseReleases set takeNumber vel f0) $ \r ->
           start f0 r (regionGain r * 10 ** negate (regionDecay r * gate / 20)) (Just gate)
         pure (NSampled playing (all ((== 1) . length . playChannels) playing))
+      Sung _ -> pure (NScale 0 0 (NNoise rng))
     start f0 r level at = do
       position <- MV.replicate 1 0
       let recording = regionRecording r

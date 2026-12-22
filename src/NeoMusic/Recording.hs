@@ -7,7 +7,7 @@
 -- take it answers to.
 module NeoMusic.Recording
   ( Recording(..), Region(..), SampleSet(..)
-  , readRecording, readSampleSet, parseSfz, findFile, chooseRegions, chooseReleases, recordedPitch, recordingSeconds, missingRecording
+  , readRecording, readSampleSet, parseSfz, findFile, findDirectory, chooseRegions, chooseReleases, recordedPitch, recordingSeconds, missingRecording
   ) where
 
 import Control.Exception (IOException, try)
@@ -23,7 +23,7 @@ import qualified Data.Map.Strict as M
 import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word32, Word64)
 import GHC.Float (castWord32ToFloat, castWord64ToDouble)
-import System.Directory (doesFileExist)
+import System.Directory (doesDirectoryExist, doesFileExist)
 import System.FilePath ((</>), isAbsolute, takeDirectory)
 import System.IO (Handle, IOMode (ReadMode), SeekMode (AbsoluteSeek, RelativeSeek), hFileSize, hSeek, hTell, withBinaryFile)
 import System.IO.Unsafe (unsafeInterleaveIO)
@@ -206,6 +206,15 @@ findFile here dirs path
   where
     present [] = pure Nothing
     present (p : ps) = doesFileExist p >>= \ok -> if ok then pure (Just p) else present ps
+
+-- | Like 'findFile', for a directory (such as a sung voice folder).
+findDirectory :: FilePath -> [FilePath] -> FilePath -> IO (Maybe FilePath)
+findDirectory here dirs path
+  | isAbsolute path = present [path]
+  | otherwise = present ((here </> path) : [d </> path | d <- dirs])
+  where
+    present [] = pure Nothing
+    present (p : ps) = doesDirectoryExist p >>= \ok -> if ok then pure (Just p) else present ps
 
 -- | An SFZ file's regions, each as its opcodes (group and control opcodes
 -- included). The supported subset is in docs/2026-10-14-NEOMUSIC-SAMPLES.md; any other opcode

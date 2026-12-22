@@ -1,18 +1,39 @@
 {-# LANGUAGE OverloadedStrings #-}
 module VoiceTests (voiceGroup) where
 
-import Data.Either (isLeft)
+import Control.Exception (evaluate)
+import Data.Either (isLeft, isRight)
 import Data.List (isInfixOf)
 import qualified Data.ByteString as BS
+import qualified Data.Vector.Unboxed as VU
 import Hedgehog
-import NeoMusic.Language (Document (..), parseDocument)
+import qualified NeoMusic.Audio as A
+import NeoMusic.Language
+  ( Document (..), checkAssets, checkDocument, documentVoices, loadDocument
+  , parseDocument, parseSounds )
+import NeoMusic.Midi (midi)
+import NeoMusic.Numeric (numericPage, plain)
+import qualified NeoMusic.Score as S
+import NeoMusic.Sheet (engrave)
 import NeoMusic.Voice
-import System.Directory (findExecutable)
+import System.Directory (createDirectoryIfMissing, findExecutable)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 
+writeTinyVoiceFolder :: FilePath -> IO ()
+writeTinyVoiceFolder voiceDir = do
+  createDirectoryIfMissing True voiceDir
+  let samples = VU.generate 1600 (\i -> 0.2 * sin (2 * pi * 220 * fromIntegral i / 16000))
+  A.pcmWav (voiceDir </> "voice.wav") 16000 [samples]
+  writeFile (voiceDir </> "voice.neomusic") $ unlines
+    [ "tempo 120"
+    , "tuning 12 at C4"
+    , "instrument v = sine"
+    , "v: \"ooh_ ahh\" [0 2 4]"
+    ]
+
 voiceGroup :: Group
-voiceGroup = Group "NeoMusic voice runner and phrase cache"
+voiceGroup = Group "NeoMusic voice runner, sung primitive, and phrase cache"
   [ ("scorePhrases extracts performed seconds, MIDI pitches, holds, rests and hyphens", withTests 1 $ property $ do
       let src = unlines
             [ "tempo 120"
@@ -111,4 +132,131 @@ voiceGroup = Group "NeoMusic voice runner and phrase cache"
       map prSeed (resPhrases res1) === map prSeed (resPhrases res2)
       assert sameBytes
       map prCached (resPhrases res3) === [True, False])
+
+  , ("sung primitive: syntax, reserved word, check vs check --assets, and reading views without runner", withTests 1 $ property $ do
+      let song = unlines
+            [ "tempo 120"
+            , "meter 4"
+            , "tuning 12 at C4"
+            , "sound alto = gain 0.8 (lowpass (hz 4000) 0 (sung \"voices/alto\"))"
+            , "instrument singer = alto staff treble send 0.2"
+            , "singer: \"ooh_ morn-ing\" [7 9 4 2]"
+            ]
+      documentVoices song === Right ["voices/alto"]
+      assert (isLeft (parseSounds "sound sung = sine"))
+      assert (isLeft (parseDocument song))
+      -- Asset-free check passes even when the voice folder does not exist.
+      summary <- evalEither (checkDocument song)
+      summary === (4, 2.0)
+      -- check --assets catches missing voice folder, then passes once populated;
+      -- reading/export views (MIDI, sheet, staff) work without invoking any singing runner.
+      (missingRes, okAssets, loadedDoc) <- evalIO $ withSystemTempDirectory "neomusic-sung" $ \dir -> do
+        let songPath = dir </> "song.neomusic"
+        writeFile songPath song
+        mRes <- checkAssets [] songPath
+        writeTinyVoiceFolder (dir </> "voices" </> "alto")
+        okRes <- checkAssets [] songPath
+        docRes <- loadDocument [] songPath
+        pure (mRes, okRes, docRes)
+      assert (either (isInfixOf "voices/alto") (const False) missingRes)
+      okAssets === Right summary
+      doc <- evalEither loadedDoc
+      assert (hasSungPerformance (performance doc))
+      assert (isRight (midi (performance doc) (score doc)))
+      assert (isRight (numericPage plain (performance doc) (score doc)))
+      assert (isRight (engrave (performance doc) (sheetView doc) (score doc)))
+      -- Direct pure audio render rejects unresolved Sung voices cleanly.
+      rawTl <- evalEither (S.render (performance doc) (score doc))
+      assert (either (isInfixOf "sung voice") (const False) (A.renderTimelineMix (S.mix (performance doc)) rawTl)))
+
+  , ("bundled english-demo reference voice.neomusic parses into 14 notes matching en_prompt.json", withTests 1 $ property $ do
+      raw <- evalIO (readFile "examples/neomusic/voices/english-demo/voice.neomusic")
+      doc <- evalEither (parseDocument raw)
+      ps <- evalEither (scorePhrases (performance doc) (score doc))
+      case ps of
+        [(_, _, phrase)] -> do
+          length (vpNotes phrase) === 14
+          map vnMidi (vpNotes phrase) === [0, 63, 65, 0, 65, 67, 68, 62, 62, 64, 67, 67, 65, 0]
+          map vnKind (vpNotes phrase) ===
+            [ VoiceRest, VoiceSyllable, VoiceHold, VoiceRest
+            , VoiceSyllable, VoiceSyllable, VoiceSyllable, VoiceHold
+            , VoiceSyllable, VoiceHold, VoiceSyllable, VoiceSyllable, VoiceHold, VoiceRest ]
+        other -> annotateShow other >> failure)
+
+  , ("synthesizeTimeline renders sung score end-to-end with MockBackend, shapers, dynamics, and errors", withTests 1 $ property $ do
+      python <- evalIO (findExecutable "python3")
+      py <- case python of
+        Just p -> pure p
+        Nothing -> annotate "python3 not found on PATH" >> failure
+      let song = unlines
+            [ "tempo 120"
+            , "meter 4"
+            , "tuning 12 at C4"
+            , "reverb hall wet 0.2"
+            , "master rate 24000"
+            , "sound alto = gain 0.9 (lowpass (hz 5000) 0 (sung \"voices/alto\"))"
+            , "instrument singer = alto staff treble pan -0.2 send 0.3"
+            , "instrument keys = piano staff bass gain 0.5"
+            , "singer: dynamics across 0.4 -> 1.0 [\"ooh_ morn-ing\" [7 9 4 2]]"
+            , "keys: [0 4 7 12]"
+            ]
+          noLyricsSong = unlines
+            [ "tempo 120"
+            , "tuning 12 at C4"
+            , "sound alto = sung \"voices/alto\""
+            , "instrument singer = alto"
+            , "singer: [0 2 4]"
+            ]
+      (renderedRes, secondRes, noLyricsRes, noRunnerRes) <- evalIO $ withSystemTempDirectory "neomusic-sung-e2e" $ \dir -> do
+        writeTinyVoiceFolder (dir </> "voices" </> "alto")
+        let songPath = dir </> "song.neomusic"
+            badPath = dir </> "nolyrics.neomusic"
+            cacheDir = dir </> "cache"
+        writeFile songPath song
+        writeFile badPath noLyricsSong
+        doc1 <- loadDocument [] songPath
+        docBad <- loadDocument [] badPath
+        let cfg = VoiceRunnerConfig
+              { vrcScript = Just "scripts/voice-runner.py"
+              , vrcPython = Just py
+              , vrcSoulXDir = dir
+              , vrcCacheDir = cacheDir
+              , vrcBackend = MockBackend
+              , vrcDevice = "cpu"
+              }
+            badCfg = cfg { vrcScript = Nothing }
+        let forceMix res = case res of
+              Left e -> pure (Left e)
+              Right (l, r) -> do
+                _ <- evaluate (VU.length l + VU.length r)
+                pure (Right (l, r))
+        r1 <- case doc1 of
+          Left e -> pure (Left e)
+          Right d -> do
+            tl <- synthesizeTimeline cfg (performance d) (score d)
+            forceMix (tl >>= A.renderTimelineMix (S.mix (performance d)))
+        r2 <- case doc1 of
+          Left e -> pure (Left e)
+          Right d -> do
+            tl <- synthesizeTimeline cfg (performance d) (score d)
+            forceMix (tl >>= A.renderTimelineMix (S.mix (performance d)))
+        rNoLyrics <- case docBad of
+          Left e -> pure (Left e)
+          Right d -> synthesizeTimeline cfg (performance d) (score d)
+        rNoRunner <- case doc1 of
+          Left e -> pure (Left e)
+          Right d -> synthesizeTimeline badCfg (performance d) (score d)
+        pure (r1, r2, rNoLyrics, rNoRunner)
+      (l1, r1) <- evalEither renderedRes
+      (l2, r2) <- evalEither secondRes
+      assert (VU.length l1 > 24000)
+      assert (VU.maximum (VU.map abs l1) > 0.05)
+      assert (VU.maximum (VU.map abs r1) > 0.05)
+      -- Deterministic across cached re-renders.
+      l1 === l2
+      r1 === r2
+      -- Sung instrument without lyrics fails cleanly.
+      assert (either (isInfixOf "without lyrics") (const False) noLyricsRes)
+      -- Missing runner fails cleanly naming scripts/voice-runner.py.
+      assert (either (isInfixOf "voice-runner.py") (const False) noRunnerRes))
   ]

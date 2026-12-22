@@ -1,0 +1,11 @@
+-- Reference prompt for SoulX-Singer's bundled English demo voice
+-- (SoulX-Singer/example/audio/en_prompt.mp3 + en_prompt.json).
+-- Tempo 60 maps each hundredth of a beat to 10 ms.
+tempo 60
+tuning 12 at C4
+instrument voice = sine
+
+voice: "Ooh_ I wish nothing_ more_ the best_" [
+  _:24/100 3:36/100 5:30/100 _:78/100
+  5:24/100 7:56/100 8:19/100 2:53/100
+  2:36/100 4:20/100 7:32/100 7:57/100 5:19/100 _:22/100 ]

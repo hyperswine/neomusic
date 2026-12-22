@@ -15,6 +15,7 @@ import NeoMusic.Midi (midi)
 import NeoMusic.Numeric (NumericView (..), numericHtml, numericPage, plain)
 import NeoMusic.Sheet (Legend (..), StaffOptions (..), engraveWith)
 import qualified NeoMusic.Score as S
+import qualified NeoMusic.Voice as Voice
 import System.Environment (getArgs)
 import System.Directory (createDirectoryIfMissing, findExecutable)
 import System.FilePath (dropExtension, takeExtension, (<.>), (</>))
@@ -95,13 +96,15 @@ renderTo opts input output = do
       mixed = base { A.mixRate = maybe (A.mixRate base) id (optRate opts)
                    , A.mixBits = maybe (A.mixBits base) id (optBits opts) }
       music = score doc
+  cfg <- Voice.defaultVoiceRunnerConfig
+  timeline <- Voice.synthesizeTimeline cfg perf {S.mix = mixed} music >>= orDie
   if optLoop opts
     then do
-      loop <- S.writeAudioLoop dither (maybe 2 id (optMp3Quality opts)) output perf {S.mix = mixed} music
+      loop <- A.writeTimelineLoop dither (maybe 2 id (optMp3Quality opts)) output mixed timeline
       let (opening, closing) = A.loopEdgeDb loop
       printf "Loop: %.3f s, with %.3f s of ring added around to the start; first second %.1f dBFS, last second %.1f dBFS\n"
         (A.loopSeconds loop) (A.loopWrapped loop) opening closing
-    else S.writeAudioEncoded dither (maybe 2 id (optMp3Quality opts)) output perf {S.mix = mixed} music
+    else A.writeTimelineMixEncoded dither (maybe 2 id (optMp3Quality opts)) output mixed timeline
 
 -- | Render to a temporary WAV and play it with the first available player.
 playNow :: AudioOpts -> FilePath -> IO ()
@@ -173,7 +176,8 @@ analyzeFile opts input = do
         (Nothing, Just n) -> [(a, min (a + n - 1) lastBar) | k <- [0 .. max 0 (lastBar - 1) `div` n], let a = 1 + k * n]
         -- Unasked for, the whole render, its ring included.
         _ -> []
-  timeline <- orDie (S.render perf music)
+  cfg <- Voice.defaultVoiceRunnerConfig
+  timeline <- Voice.synthesizeTimeline cfg perf music >>= orDie
   (total, _) <- orDie (S.flatten music)
   let lastBar = ceiling (total / fromIntegral beatsPerBar) :: Int
       asked = isJust (optBars opts) || isJust (optSections opts)

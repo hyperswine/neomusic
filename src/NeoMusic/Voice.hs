@@ -1,5 +1,6 @@
--- | Singing request format, score-to-phrase extraction, and external runner
--- invocation with deterministic seeding and phrase caching.
+-- | Singing request format, score-to-phrase extraction, voice folder loading,
+-- external runner invocation with deterministic seeding and phrase caching,
+-- and timeline materialization for @sung@ voices.
 module NeoMusic.Voice
   ( VoiceNoteKind (..), VoiceNote (..), VoiceControl (..), VoicePhrase (..)
   , VoiceRef (..), VoiceRequest (..), PhraseResult (..), VoiceResponse (..)
@@ -7,13 +8,18 @@ module NeoMusic.Voice
   , scorePhrases, encodeVoiceRequest, parseVoiceResponse
   , defaultVoiceCacheDir, defaultSoulXDir, runnerCandidates, findVoiceRunner
   , defaultVoiceRunnerConfig, runVoiceRunner
+  , loadVoiceRef, hasSungPerformance, synthesizeTimeline
   ) where
 
-import Control.Monad (filterM, unless)
+import qualified Control.Exception as E
+import Control.Monad (filterM, forM, forM_, unless, when)
 import Data.Char (chr, isHexDigit, ord)
 import Data.List (intercalate, nub)
 import qualified Data.Map.Strict as M
+import qualified NeoMusic.Audio as A
+import NeoMusic.Language (Document (..), parseDocument)
 import NeoMusic.Midi (midiPitch)
+import NeoMusic.Recording (Recording (..), Region (..), SampleSet (..), readRecording)
 import NeoMusic.Score
 import Numeric (showFFloat, showHex)
 import System.Directory
@@ -97,9 +103,9 @@ data VoiceRunnerConfig = VoiceRunnerConfig
 -- performed onset in seconds, and 'VoicePhrase' ready for the singing runner.
 -- Tempo changes are baked into each note's performed duration in seconds.
 scorePhrases :: Performance -> Score -> Either String [(Name, Double, VoicePhrase)]
-scorePhrases perf score = do
-  validate perf score
-  raw <- collect 0 score
+scorePhrases perf sc = do
+  validate perf sc
+  raw <- collect 0 sc
   let numbered = zip [0 :: Int ..] raw
   mapM build numbered
   where
@@ -127,8 +133,8 @@ scorePhrases perf score = do
       inst <- maybe (Left ("unknown instrument: " ++ partName)) Right (M.lookup partName (instruments perf))
       unless (pitchIdentity inst == Pitched)
         (Left ("sung instrument " ++ partName ++ " must be pitched"))
-      notes <- buildNotes partName inst startBeat 0 es
-      let onsetSec = beatSeconds perf score startBeat
+      notes <- buildPhraseNotes perf sc partName inst startBeat 0 es
+      let onsetSec = beatSeconds perf sc startBeat
           phrase = VoicePhrase
             { vpId = partName ++ "-" ++ show idx
             , vpLanguage = "English"
@@ -138,29 +144,6 @@ scorePhrases perf score = do
             , vpOutput = Nothing
             }
       pure (partName, onsetSec, phrase)
-
-    buildNotes _ _ _ _ [] = Right []
-    buildNotes partName inst baseBeat cursor ((be, ml) : more) = do
-      let relOnset = onset be
-          ev = event be
-          evStart = baseBeat + relOnset
-          evEnd = evStart + dur ev
-          gapSec = beatSeconds perf score evStart - beatSeconds perf score (baseBeat + cursor)
-          durSec = beatSeconds perf score evEnd - beatSeconds perf score evStart
-          gapNote = [VoiceNote VoiceRest "" False 0 gapSec | relOnset > cursor && gapSec > 0]
-      unless (relOnset >= cursor)
-        (Left ("sung part " ++ partName ++ " has overlapping notes (a voice line must be monophonic)"))
-      note <- case pitches ev of
-        [] -> Right (VoiceNote VoiceRest "" False 0 durSec)
-        [step] -> do
-          m <- midiPitch (tuning inst) step
-          case ml of
-            Just (Syllable w hyph) -> Right (VoiceNote VoiceSyllable w hyph m durSec)
-            Just Hold -> Right (VoiceNote VoiceHold "" False m durSec)
-            Nothing -> Left ("sung part " ++ partName ++ " has a note without a lyric")
-        _ -> Left ("sung part " ++ partName ++ " has a chord (a voice line must be monophonic)")
-      restNotes <- buildNotes partName inst baseBeat (relOnset + dur ev) more
-      pure (gapNote ++ [note] ++ restNotes)
 
 -- JSON encoding --------------------------------------------------------------
 
@@ -388,4 +371,257 @@ runVoiceRunner cfg req = do
           ExitFailure rc ->
             let detail = if null err then out else err
             in pure (Left ("voice runner failed (exit " ++ show rc ++ "): " ++ detail))
+
+-- Voice folders & timeline synthesis -----------------------------------------
+
+-- | Whether any declared instrument in a performance uses a 'A.Sung' voice.
+hasSungPerformance :: Performance -> Bool
+hasSungPerformance perf = any (A.hasSung . timbre) (M.elems (instruments perf))
+
+-- | Load a voice folder (@voice.wav@ + @voice.neomusic@) into a 'VoiceRef'.
+loadVoiceRef :: FilePath -> IO (Either String VoiceRef)
+loadVoiceRef dir = do
+  let wavPath = dir </> "voice.wav"
+      scorePath = dir </> "voice.neomusic"
+  hasWav <- doesFileExist wavPath
+  hasScore <- doesFileExist scorePath
+  if not hasWav then pure (Left (dir ++ ": missing voice.wav"))
+  else if not hasScore then pure (Left (dir ++ ": missing voice.neomusic"))
+  else do
+    raw <- E.try (readFile scorePath >>= \t -> length t `seq` pure t) :: IO (Either E.IOException String)
+    case raw of
+      Left e -> pure (Left (scorePath ++ ": " ++ show e))
+      Right text -> pure $ do
+        doc <- either (Left . ((scorePath ++ ": ") ++)) Right (parseDocument text)
+        ps <- either (Left . ((scorePath ++ ": ") ++)) Right (scorePhrases (performance doc) (score doc))
+        case ps of
+          [] -> Left (scorePath ++ ": voice reference score must contain a lyricked phrase")
+          (_, _, firstPhrase) : more ->
+            let allNotes = concat (vpNotes firstPhrase : [vpNotes p | (_, _, p) <- more])
+                refPhrase = firstPhrase { vpId = "prompt", vpNotes = allNotes }
+            in Right (VoiceRef wavPath refPhrase)
+
+-- | Every 'A.Sung' voice folder path referenced inside a voice expression.
+sungDirs :: A.Voice -> [FilePath]
+sungDirs voice = nub (go voice)
+  where
+    go v = case v of
+      A.Sung dir -> [dir]
+      A.Gain _ x -> go x
+      A.Bend _ x -> go x
+      A.Lowpass _ _ x -> go x
+      A.Highpass _ x -> go x
+      A.Bandpass _ _ x -> go x
+      A.Drive _ x -> go x
+      A.Unison _ _ _ x -> go x
+      A.Pan _ x -> go x
+      A.Bus x -> go x
+      a A.:& b -> go a ++ go b
+      _ -> []
+
+-- | Replace every 'A.Sung' leaf in a voice expression with a fixed-speed
+-- one-shot 'A.Sampled' recording of the synthesized phrase, preserving all
+-- surrounding shapers (gain, filters, drive, pan, bus, mix).
+substituteSung :: (FilePath -> Either String Recording) -> A.Voice -> Either String A.Voice
+substituteSung resolve = go
+  where
+    go v = case v of
+      A.Sung dir -> do
+        rec <- resolve dir
+        let reg = Region
+              { regionRecording = rec
+              , regionPitch = 69
+              , regionKeys = (0, 127)
+              , regionVelocities = (1, 127)
+              , regionGain = 1
+              , regionTake = (1, 1)
+              , regionLoop = Nothing
+              , regionSustainLoop = False
+              , regionFixed = Just 1
+              , regionOneShot = True
+              , regionGroup = Nothing
+              , regionRelease = False
+              , regionDecay = 0
+              }
+        pure (A.Sampled (SampleSet (recordingPath rec) [reg]))
+      A.Gain m x -> A.Gain m <$> go x
+      A.Bend m x -> A.Bend m <$> go x
+      A.Lowpass m r x -> A.Lowpass m r <$> go x
+      A.Highpass m x -> A.Highpass m <$> go x
+      A.Bandpass m w x -> A.Bandpass m w <$> go x
+      A.Drive m x -> A.Drive m <$> go x
+      A.Unison k c w x -> A.Unison k c w <$> go x
+      A.Pan m x -> A.Pan m <$> go x
+      A.Bus x -> A.Bus <$> go x
+      a A.:& b -> (A.:&) <$> go a <*> go b
+      other -> pure other
+
+-- | Synthesize a score to a 'A.Timeline', resolving any 'A.Sung' voices via
+-- the external singing runner (with phrase caching) and playing each phrase
+-- through the instrument's shapers, gain, pan, send, and per-note dynamics.
+-- Scores without 'A.Sung' voices take the pure 'render' path directly.
+synthesizeTimeline :: VoiceRunnerConfig -> Performance -> Score -> IO (Either String A.Timeline)
+synthesizeTimeline cfg perf sc
+  | not (hasSungPerformance perf) = pure (render perf sc)
+  | otherwise = case prepareSung perf sc of
+      Left e -> pure (Left e)
+      Right (baseTimeline, sungPhrases) -> do
+        let dirs = nub [d | sp <- sungPhrases, d <- spDirs sp]
+        synthResults <- forM dirs $ \dir -> do
+          refRes <- loadVoiceRef dir
+          case refRes of
+            Left e -> pure (Left e)
+            Right ref -> do
+              let needed = [spPhrase sp | sp <- sungPhrases, dir `elem` spDirs sp]
+                  req = VoiceRequest
+                    { reqVersion = 1
+                    , reqEngine = "soulx-singer"
+                    , reqDevice = vrcDevice cfg
+                    , reqVoice = ref
+                    , reqPhrases = needed
+                    }
+              runRes <- runVoiceRunner cfg req
+              case runRes of
+                Left e -> pure (Left e)
+                Right resp -> do
+                  recs <- forM (resPhrases resp) $ \pr -> do
+                    r <- readRecording (prWav pr)
+                    pure (fmap (\rec -> ((dir, prId pr), rec)) r)
+                  pure (sequence recs)
+        pure $ do
+          wavMap <- M.fromList . concat <$> sequence synthResults
+          let isSungNote note = case A.notePart note of
+                Nothing -> False
+                Just p -> maybe False (A.hasSung . timbre) (M.lookup p (instruments perf))
+              nonSungNotes = filter (not . isSungNote) (A.notes baseTimeline)
+          sungNotes <- forM sungPhrases $ \sp -> do
+            let inst = instruments perf M.! spPart sp
+                pid = vpId (spPhrase sp)
+                lookupRec d = maybe (Left ("missing synthesized audio for phrase " ++ pid)) Right (M.lookup (d, pid) wavMap)
+            voice' <- substituteSung lookupRec (timbre inst)
+            pure A.Note
+              { A.start = spOnsetSec sp
+              , A.hz = 440
+              , A.duration = spDurSec sp
+              , A.sound = voice'
+              , A.velocity = 1
+              , A.gain = gain inst
+              , A.pan = pan inst
+              , A.send = send inst
+              , A.pitchMod = A.Flat 0
+              , A.loudness = spLoudness sp
+              , A.notePart = Just (spPart sp)
+              , A.noteChoked = Nothing
+              }
+          pure (baseTimeline { A.notes = nonSungNotes ++ sungNotes })
+
+data SungPhrasePlan = SungPhrasePlan
+  { spPart :: Name
+  , spDirs :: [FilePath]
+  , spOnsetSec :: Double
+  , spDurSec :: Double
+  , spLoudness :: A.Contour
+  , spPhrase :: VoicePhrase
+  }
+
+prepareSung :: Performance -> Score -> Either String (A.Timeline, [SungPhrasePlan])
+prepareSung perf sc = do
+  baseTimeline <- render perf sc
+  (_, allEvents) <- flattenLyrics sc
+  let sungParts = [name | (name, inst) <- M.toList (instruments perf), A.hasSung (timbre inst)]
+  -- Every pitched note on a sung instrument must carry a lyric.
+  forM_ allEvents $ \(be, ml) ->
+    when (instrument be `elem` sungParts && not (null (pitches (event be))) && ml == Nothing)
+      (Left ("sung instrument " ++ instrument be ++ " has notes without lyrics"))
+  raw <- collectLyrics 0 sc
+  let numbered = zip [0 :: Int ..] raw
+  plans <- fmap concat $ forM numbered $ \(idx, (startBeat, lenBeat, es)) -> do
+    let names = nub [instrument b | (b, _) <- es]
+    case names of
+      [p] | p `elem` sungParts -> do
+        let inst = instruments perf M.! p
+        unless (pitchIdentity inst == Pitched)
+          (Left ("sung instrument " ++ p ++ " must be pitched"))
+        notes <- buildPhraseNotes perf sc p inst startBeat 0 es
+        let onsetSec = beatSeconds perf sc startBeat
+            endSec = beatSeconds perf sc (startBeat + lenBeat)
+            durSec = max 1e-4 (endSec - onsetSec)
+            phrase = VoicePhrase
+              { vpId = p ++ "-" ++ show idx
+              , vpLanguage = "English"
+              , vpControl = ScoreControl
+              , vpNotes = notes
+              , vpF0 = []
+              , vpOutput = Nothing
+              }
+            loud = phraseLoudness perf sc startBeat onsetSec durSec es
+        pure [SungPhrasePlan p (sungDirs (timbre inst)) onsetSec durSec loud phrase]
+      _ -> pure []
+  pure (baseTimeline, plans)
+  where
+    collectLyrics _ (Line _ _) = Right []
+    collectLyrics _ (Silence _) = Right []
+    collectLyrics at (a :>>: b) = do
+      xs <- collectLyrics at a
+      ys <- collectLyrics (at + scoreLength a) b
+      pure (xs ++ ys)
+    collectLyrics at (a :||: b) = do
+      xs <- collectLyrics at a
+      ys <- collectLyrics at b
+      pure (xs ++ ys)
+    collectLyrics at (Tempo _ s) = collectLyrics at s
+    collectLyrics at node@(Lyrics _ _) = do
+      (d, es) <- flattenLyrics node
+      pure [(at, d, es)]
+
+buildPhraseNotes :: Performance -> Score -> Name -> Instrument -> Rational -> Rational -> [(BeatEvent, Maybe Lyric)] -> Either String [VoiceNote]
+buildPhraseNotes _ _ _ _ _ _ [] = Right []
+buildPhraseNotes perf sc partName inst baseBeat cursor ((be, ml) : more) = do
+  let relOnset = onset be
+      ev = event be
+      evStart = baseBeat + relOnset
+      evEnd = evStart + dur ev
+      gapSec = beatSeconds perf sc evStart - beatSeconds perf sc (baseBeat + cursor)
+      durSec = beatSeconds perf sc evEnd - beatSeconds perf sc evStart
+      gapNote = [VoiceNote VoiceRest "" False 0 gapSec | relOnset > cursor && gapSec > 0]
+  unless (relOnset >= cursor)
+    (Left ("sung part " ++ partName ++ " has overlapping notes (a voice line must be monophonic)"))
+  note <- case pitches ev of
+    [] -> Right (VoiceNote VoiceRest "" False 0 durSec)
+    [step] -> do
+      m <- midiPitch (tuning inst) step
+      case ml of
+        Just (Syllable w hyph) -> Right (VoiceNote VoiceSyllable w hyph m durSec)
+        Just Hold -> Right (VoiceNote VoiceHold "" False m durSec)
+        Nothing -> Left ("sung part " ++ partName ++ " has a note without a lyric")
+    _ -> Left ("sung part " ++ partName ++ " has a chord (a voice line must be monophonic)")
+  restNotes <- buildPhraseNotes perf sc partName inst baseBeat (relOnset + dur ev) more
+  pure (gapNote ++ [note] ++ restNotes)
+
+phraseLoudness :: Performance -> Score -> Rational -> Double -> Double -> [(BeatEvent, Maybe Lyric)] -> A.Contour
+phraseLoudness perf sc startBeat onsetSec durSec es =
+  let pts = concatMap eventPts [be | (be, _) <- es, not (null (pitches (event be)))]
+      mono = monotonic pts
+  in if null mono || all (\(_, y) -> abs (y - 1) < 1e-12) mono
+       then A.Flat 1
+       else A.Breaks mono
+  where
+    clamp01 x = max 0 (min 1 x)
+    eventPts be =
+      let ev = event be
+          evStart = startBeat + onset be + lag ev
+          evEnd = evStart + dur ev * gate ev
+          t0 = beatSeconds perf sc evStart - onsetSec
+          t1 = beatSeconds perf sc evEnd - onsetSec
+          v = vel ev
+          beats = fromRational (dur ev * gate ev)
+          samples = if level ev == Const 1 then [0, 1] else [0, 0.25, 0.5, 0.75, 1]
+      in [ (clamp01 ((t0 + s * (t1 - t0)) / durSec), max 0 (v * valueAt 0 beats s (level ev)))
+         | s <- samples ]
+    monotonic [] = []
+    monotonic (p : ps) = p : go (fst p) ps
+    go _ [] = []
+    go prev ((u, y) : ps)
+      | u < prev = go prev ps
+      | otherwise = (u, y) : go u ps
 
