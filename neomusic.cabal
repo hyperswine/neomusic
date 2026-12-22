@@ -33,6 +33,8 @@ extra-source-files:
     examples/neomusic/vsco/*.sfz
     examples/neomusic/vsco/*.py
     examples/neomusic/rooms/*.py
+    examples/neomusic/voices/*/*.neomusic
+    examples/neomusic/voices/*/README.md
     examples/neomusic/samples.lock.json
     scripts/*.py
     test/golden/neomusic/*.ly

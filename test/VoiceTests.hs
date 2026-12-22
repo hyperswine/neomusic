@@ -259,4 +259,106 @@ voiceGroup = Group "NeoMusic voice runner, sung primitive, and phrase cache"
       assert (either (isInfixOf "without lyrics") (const False) noLyricsRes)
       -- Missing runner fails cleanly naming scripts/voice-runner.py.
       assert (either (isInfixOf "voice-runner.py") (const False) noRunnerRes))
+
+  , ("MelodyControl and 50 Hz F0 contour for glide, bend, vibrato, microtonal cents, and rests", withTests 1 $ property $ do
+      -- Plain phrase without pitch motion stays ScoreControl with empty F0.
+      plainDoc <- evalEither (parseDocument (unlines
+        [ "tempo 120", "tuning 12 at C4", "instrument s = sine"
+        , "s: \"ooh_\" [0:1 4:1]" ]))
+      plainPs <- evalEither (scorePhrases (performance plainDoc) (score plainDoc))
+      case plainPs of
+        [(_, _, p)] -> do
+          vpControl p === ScoreControl
+          vpF0 p === []
+        other -> annotateShow other >> failure
+
+      -- Glide, bend, vibrato, microtonal cents, and rests switch to MelodyControl
+      -- and produce a 50 Hz continuous F0 contour (Hz, 0.0 on rests).
+      let f0Song = unlines
+            [ "tempo 120"
+            , "tuning 12 at C4"
+            , "instrument s = sine"
+            , "s: \"ooh_ ahh mmm\" [glide 1/2 [0:2 12:2] _:1 pitch (cents 50) [0:1] pitch (cents 40 * sine 5) [0:2]]"
+            ]
+      doc <- evalEither (parseDocument f0Song)
+      ps <- evalEither (scorePhrases (performance doc) (score doc))
+      case ps of
+        [(_, _, p)] -> do
+          vpControl p === MelodyControl
+          let f0 = vpF0 p
+          -- 8 beats at 120 BPM = 4.0 s -> 200 frames at 50 Hz.
+          length f0 === 200
+          -- Note 1 (0..1.0s, frames 0..49): holds C4 for first half, then glides to C5 over last half.
+          let c4 = 440 * 2 ** (-9 / 12 :: Double)
+              c5 = c4 * 2
+          assert (abs (f0 !! 10 - c4) < 0.5)
+          assert (f0 !! 37 > c4 + 20 && f0 !! 37 < c5 - 20)
+          -- Note 2 (1.0..2.0s, frames 50..99): holds C5.
+          assert (abs (f0 !! 75 - c5) < 0.5)
+          -- Rest (2.0..2.5s, frames 100..124): 0.0 Hz.
+          assert (all (== 0.0) (take 25 (drop 100 f0)))
+          -- Microtonal +50 cents on C4 (2.5..3.0s, frames 125..149).
+          let c4Plus50 = c4 * 2 ** (50 / 1200 :: Double)
+          assert (abs (f0 !! 135 - c4Plus50) < 0.5)
+          -- Vibrato +/- 40 cents at 5 Hz on C4 (3.0..4.0s, frames 150..199): oscillates above and below C4.
+          let vibFrames = drop 150 f0
+          assert (maximum vibFrames > c4 * 1.015)
+          assert (minimum vibFrames < c4 * 0.985)
+        other -> annotateShow other >> failure
+
+      -- Linear pitch bend ramp switches to MelodyControl and rises monotonically.
+      bendDoc <- evalEither (parseDocument (unlines
+        [ "tempo 120", "tuning 12 at C4", "instrument s = sine"
+        , "s: \"ooh\" [pitch 0 -> 2 [0:2]]" ]))
+      bendPs <- evalEither (scorePhrases (performance bendDoc) (score bendDoc))
+      case bendPs of
+        [(_, _, p)] -> do
+          vpControl p === MelodyControl
+          let bf0 = vpF0 p
+          length bf0 === 50
+          assert (bf0 !! 49 > (bf0 !! 0) * 1.1)
+        other -> annotateShow other >> failure)
+
+  , ("examples/neomusic/harbour-lights.neomusic checks, splits ScoreControl/MelodyControl, and renders via MockBackend", withTests 1 $ property $ do
+      raw <- evalIO (readFile "examples/neomusic/harbour-lights.neomusic")
+      _ <- evalEither (checkDocument raw)
+      python <- evalIO (findExecutable "python3")
+      py <- case python of
+        Just p -> pure p
+        Nothing -> annotate "python3 not found on PATH" >> failure
+      (psRes, mixRes) <- evalIO $ withSystemTempDirectory "neomusic-harbour" $ \dir -> do
+        writeTinyVoiceFolder (dir </> "voices" </> "english-demo")
+        let songPath = dir </> "harbour-lights.neomusic"
+        writeFile songPath raw
+        docRes <- loadDocument [] songPath
+        case docRes of
+          Left e -> pure (Left e, Left e)
+          Right d -> do
+            let ps = scorePhrases (performance d) (score d)
+                cfg = VoiceRunnerConfig
+                  { vrcScript = Just "scripts/voice-runner.py"
+                  , vrcPython = Just py
+                  , vrcSoulXDir = dir
+                  , vrcCacheDir = dir </> "cache"
+                  , vrcBackend = MockBackend
+                  , vrcDevice = "cpu"
+                  }
+            tl <- synthesizeTimeline cfg (performance d) (score d)
+            m <- case tl >>= A.renderTimelineMix (S.mix (performance d)) of
+              Left e -> pure (Left e)
+              Right (l, r) -> do
+                _ <- evaluate (VU.length l + VU.length r)
+                pure (Right (VU.length l, VU.maximum (VU.map abs l)))
+            pure (ps, m)
+      ps <- evalEither psRes
+      case ps of
+        [("singer", _, verseP), ("singer", _, refrainP)] -> do
+          vpControl verseP === ScoreControl
+          vpF0 verseP === []
+          vpControl refrainP === MelodyControl
+          assert (length (vpF0 refrainP) > 200)
+        other -> annotateShow other >> failure
+      (nSamples, peak) <- evalEither mixRes
+      assert (nSamples > 24000 * 10)
+      assert (peak > 0.05))
   ]

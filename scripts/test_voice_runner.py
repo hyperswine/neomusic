@@ -134,6 +134,45 @@ class VoiceRunnerTests(unittest.TestCase):
         self.assertEqual([p["cached"] for p in res_new_voice["phrases"]], [False, False])
         self.assertNotEqual(res_new_voice["phrases"][0]["hash"], res1["phrases"][0]["hash"])
 
+    def test_melody_control_f0_and_cache_sensitivity(self):
+        # 20 frames (0.4 s at 50 Hz): 10 voiced frames rising 261->330 Hz, 5 silent (0.0), 5 voiced at 392 Hz.
+        f0_a = [261.63 + i * 7.0 for i in range(10)] + [0.0] * 5 + [392.0] * 5
+        f0_b = [261.63 + i * 10.0 for i in range(10)] + [0.0] * 5 + [440.0] * 5
+        p_a = sample_phrase("mel0", "ooh", 60)
+        p_a["control"] = "melody"
+        p_a["f0"] = f0_a
+        p_b = json.loads(json.dumps(p_a))
+        p_b["f0"] = f0_b
+
+        meta = vr.phrase_to_soulx_meta(p_a, fake_g2p, index="mel0")
+        self.assertEqual(len(meta["f0"].split()), 20)
+
+        req_a = {
+            "version": 1,
+            "engine": "soulx-singer",
+            "device": "cpu",
+            "voice": {"wav": str(self.voice_wav), "prompt": self.prompt},
+            "phrases": [p_a],
+        }
+        req_b = json.loads(json.dumps(req_a))
+        req_b["phrases"] = [p_b]
+
+        res_a = vr.run_request(req_a, self.cache_dir, self.tmp, "mock")
+        res_b = vr.run_request(req_b, self.cache_dir, self.tmp, "mock")
+        self.assertFalse(res_a["phrases"][0]["cached"])
+        self.assertFalse(res_b["phrases"][0]["cached"])
+        self.assertNotEqual(res_a["phrases"][0]["hash"], res_b["phrases"][0]["hash"])
+        with wave.open(res_a["phrases"][0]["wav"], "rb") as wf:
+            # 20 frames * (24000 / 50) = 9600 samples.
+            self.assertEqual(wf.getnframes(), 9600)
+            raw = wf.readframes(9600)
+            # Silent middle region (frames 10..14 -> samples 4800..7200) is zero.
+            self.assertEqual(raw[4800 * 2 : 7200 * 2], b"\x00\x00" * 2400)
+        self.assertNotEqual(
+            Path(res_a["phrases"][0]["wav"]).read_bytes(),
+            Path(res_b["phrases"][0]["wav"]).read_bytes(),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

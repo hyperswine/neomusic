@@ -265,6 +265,22 @@ def synthesize_mock(phrase: dict, seed: int, dest: Path) -> None:
     rng = random.Random(seed)
     phase = rng.uniform(0.0, 2.0 * math.pi)
     frames = bytearray()
+    f0 = phrase.get("f0") or []
+    if phrase.get("control") == "melody" and f0:
+        hop = SAMPLE_RATE // 50  # 480 samples per 20 ms frame
+        amp = 0.25 + 0.05 * rng.random()
+        for hz in f0:
+            f = float(hz)
+            if f <= 0.0:
+                frames.extend(b"\x00\x00" * hop)
+            else:
+                step = 2.0 * math.pi * f / SAMPLE_RATE
+                for _ in range(hop):
+                    val = int(max(-32767, min(32767, round(32767.0 * amp * math.sin(phase)))))
+                    frames.extend(struct.pack("<h", val))
+                    phase += step
+        write_wav_atomic(dest, bytes(frames), SAMPLE_RATE)
+        return
     for note in phrase["notes"]:
         n_samples = max(1, int(round(float(note["duration"]) * SAMPLE_RATE)))
         if note["kind"] == "rest":

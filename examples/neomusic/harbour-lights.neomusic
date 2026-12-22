@@ -1,0 +1,38 @@
+-- Harbour Lights: example sung score demonstrating lyrics, melismas,
+-- fillers, bends/vibrato (melody control F0), and piano accompaniment.
+--
+-- Check, MIDI, numeric sheet and LilyPond staff work without SoulX-Singer:
+--   neomusic check examples/neomusic/harbour-lights.neomusic
+--   neomusic export staff examples/neomusic/harbour-lights.neomusic -o harbour-lights.ly
+--
+-- To render audio, populate examples/neomusic/voices/english-demo/voice.wav
+-- (see examples/neomusic/voices/english-demo/README.md) and run:
+--   neomusic render examples/neomusic/harbour-lights.neomusic -o harbour-lights.wav
+
+tempo 84
+meter 4
+key C
+tuning 12 at C4
+reverb hall wet 0.3
+
+sound alto = gain 0.9 (lowpass (hz 7000) 0 (sung "voices/english-demo"))
+instrument singer = alto staff treble gain 0.9 send 0.35
+instrument keys = piano staff bass gain 0.55 send 0.25
+
+-- Verse phrase (score control): 12 syllables and holds on 12 pitched notes (10 beats).
+verse = "O-ver the hills and the har-bour lights, we wait_" [
+  4:1/2 7:1/2 9:1/2 11:1 9:1/2 7:1/2 9:1/2 7:1/2 4:3/2 _:1/2 2:1/2 4:3/2 2:2 ]
+
+-- Filler phrase with portamento glide and vibrato (melody control F0):
+-- 6 syllables and holds on 6 pitched notes (8 beats).
+refrain = "ooh_ ahh__ mmm" [
+  glide 1/4 [7:2 9:1] pitch (cents 35 * sine 4) [12:1 11:1 9:1] 7:2 ]
+
+singer: _:4 verse _:2 dynamics across 0.7 -> 1.0 refrain
+
+-- Simple piano accompaniment over the same 24 beats.
+chords = [
+  (-12 0 4 7):4 (-15 -3 0 4):4 (-19 -7 -3 0):4 (-17 -5 -1 2):4
+  (-12 0 4 7):4 (-15 -3 0 4):4 ]
+
+keys: pedal chords
