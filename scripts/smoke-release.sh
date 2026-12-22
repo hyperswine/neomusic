@@ -50,6 +50,12 @@ nm export sheet "$score" | grep -q . || fail "export sheet printed nothing"
 nm export staff "$score" -o "$work/out/twinkle.ly"
 grep -q '\\version' "$work/out/twinkle.ly" || fail "export staff did not write LilyPond"
 
+# Check the singing files and a lyric export on a machine without SoulX.
+test -f "$pkg/scripts/voice-runner.py" || fail "missing voice runner"
+test -f "$pkg/examples/neomusic/voices/english-demo/voice.neomusic" || fail "missing reference score"
+nm export midi "$pkg/examples/neomusic/harbour-lights.neomusic" -o "$work/out/harbour.mid"
+test "$(head -c 4 "$work/out/harbour.mid")" = MThd || fail "sung score MIDI export failed"
+
 # Under the C locale too: the microtonal staff writes a ¢, which used to fail
 # with "cannot encode character" when the locale wasn't UTF-8.
 env -i HOME="$work/home" PATH=/usr/bin:/bin "$pkg/neomusic" export staff "$pkg/examples/neomusic/cents.neomusic" -o "$work/out/cents.ly" \

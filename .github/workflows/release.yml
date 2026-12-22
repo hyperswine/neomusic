@@ -65,7 +65,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           apt-get update
-          apt-get install -y git curl ca-certificates xz-utils make gcc g++ pkg-config libgmp-dev zlib1g-dev libtinfo-dev ffmpeg
+          apt-get install -y git curl ca-certificates xz-utils make gcc g++ pkg-config libgmp-dev zlib1g-dev libtinfo-dev ffmpeg python3
       - name: ffmpeg (macOS)
         if: runner.os == 'macOS'
         run: brew install ffmpeg

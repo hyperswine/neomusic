@@ -4,14 +4,22 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 (`MAJOR.MAJOR.MINOR.PATCH`, so 1.0.0.0 is the first stable release). After
 1.0, every change starts as a GitHub issue; see `CONTRIBUTING.md`.
 
-## 1.0.3.0 (unreleased)
+## 1.0.3.0
 
-- **Voice lines (#41).** Add quoted lyrics, syllable holds, sung voice folders,
-  SoulX-Singer rendering and the Harbour Lights example. Vocal timing and
-  expression follow the performed score. Pitch curves use a 50 Hz reference
-  and target. MIDI, numeric sheets and staff exports work without a singer.
-- Validate sung lines during both forms of `check`. Include the English demo
-  reference score and setup instructions in the source distribution.
+- **Voice lines (#41).** Write syllables and holds above a melody using
+  quoted lyrics, as in `"ooh_ ahh" [7 9 12]`. MIDI, numeric sheets and staff
+  exports include lyrics and work without a singer or reference recording.
+- **Singing with SoulX-Singer.** Use `sung "folder"` to render a voice line.
+  Each phrase follows the score's timing, gate and dynamics. For bends,
+  glides and vibrato, NeoMusic sends pitch curves at 50 Hz. The runner
+  caches each phrase and keeps vocal peaks in floating point until mixing.
+  Install SoulX-Singer separately for audio. See [Harbour Lights](examples/neomusic/harbour-lights.neomusic)
+  and the [English demo voice setup](examples/neomusic/voices/english-demo/README.md).
+- Both forms of `check` report missing lyrics, chords, overlapping notes
+  and holds after rests on sung parts. `check --assets` also checks the
+  reference recording and score.
+- **New instrumental examples.** Gullwind is a town theme for ensemble.
+  Treeline Study is a solo piano piece. Both use separately fetched samples.
 
 ## 1.0.2.0
 
