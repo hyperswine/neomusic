@@ -17,7 +17,7 @@ import NeoMusic.Recording (Recording (..), Region (..), SampleSet (..))
 import qualified NeoMusic.Score as S
 import NeoMusic.Sheet (engrave)
 import NeoMusic.Voice
-import System.Directory (createDirectoryIfMissing, findExecutable)
+import System.Directory (createDirectoryIfMissing, findExecutable, removeFile)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 
@@ -176,6 +176,32 @@ voiceGroup = Group "NeoMusic voice runner, sung primitive, and phrase cache"
       -- Direct pure audio render rejects unresolved Sung voices cleanly.
       rawTl <- evalEither (S.render (performance doc) (score doc))
       assert (either (isInfixOf "sung voice") (const False) (A.renderTimelineMix (S.mix (performance doc)) rawTl)))
+
+  , ("a complete voice folder wins over one without a recording, and only the demo voice names the installer", withTests 1 $ property $ do
+      let song folder = unlines ["tempo 120", "tuning 12 at C4", "sound alto = sung \"" ++ folder ++ "\"", "instrument s = alto", "s: \"ah\" [0]"]
+          says expected = either (isInfixOf expected) (const False)
+      (hidden, found, other, nowhere) <- evalIO $ withSystemTempDirectory "neomusic-voice-places" $ \dir -> do
+        let path = dir </> "song.neomusic"
+            beside = dir </> "voices" </> "english-demo"
+            samples = dir </> "samples"
+        -- As the example ships: a score beside it, and no recording.
+        writeTinyVoiceFolder beside
+        removeFile (beside </> "voice.wav")
+        writeFile path (song "voices/english-demo")
+        before <- checkAssets [samples] path
+        writeTinyVoiceFolder (samples </> "voices" </> "english-demo")
+        after <- checkAssets [samples] path
+        createDirectoryIfMissing True (dir </> "voices" </> "mine")
+        writeFile path (song "voices/mine")
+        mine <- checkAssets [samples] path
+        writeFile path (song "voices/absent")
+        absent <- checkAssets [samples] path
+        pure (before, after, mine, absent)
+      annotateShow (hidden, found, other, nowhere)
+      assert (says "missing voice.wav" hidden && says "run: neomusic singer fetch" hidden)
+      assert (isRight found)
+      assert (says "missing voice.wav" other && not (says "singer fetch" other))
+      assert (says "voice folder not found" nowhere && not (says "singer fetch" nowhere)))
 
   , ("both check modes enforce sung lyrics, contiguous holds and monophony", withTests 1 $ property $ do
       let song line = unlines ["tempo 120", "tuning 12 at C4", "sound alto = sung \"voice\""

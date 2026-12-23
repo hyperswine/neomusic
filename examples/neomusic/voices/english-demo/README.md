@@ -2,7 +2,10 @@
 
 Reference prompt matching SoulX-Singer's bundled English example (`example/audio/en_prompt.mp3` and `en_prompt.json`).
 
-To populate `voice.wav` from a local SoulX-Singer install:
+`neomusic singer fetch` installs the singer and makes this voice in the singer's
+directory, where every score finds it. Nothing needs to be added to this folder.
+
+To make `voice.wav` here by hand instead, from an installed SoulX-Singer:
 
 ```sh
 ffmpeg -y -i "${NEOMUSIC_SINGER_HOME:-$HOME/.local/share/soulx-singer}/SoulX-Singer/example/audio/en_prompt.mp3" \

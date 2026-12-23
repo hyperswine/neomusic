@@ -4,6 +4,23 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 (`MAJOR.MAJOR.MINOR.PATCH`, so 1.0.0.0 is the first stable release). After
 1.0, every change starts as a GitHub issue; see `CONTRIBUTING.md`.
 
+## Unreleased
+
+- **Install the singer with one command (#42).** `neomusic singer fetch` downloads
+  SoulX-Singer, its own Python and the English demo voice (about 3 GB), checks
+  every file, and is safe to run again. `singer path` prints where it is and
+  `singer clean` removes it. It needs only `python3`, and runs on Apple Silicon
+  Macs and on Linux. When the singer or the demo voice is missing, `render`
+  names the command. See [the reference](docs/REFERENCE.md#singer).
+- **Singing on the Apple GPU.** With the newly installed singer, a Mac sings
+  more than twice as fast as with PyTorch 2.2 on the CPU, and the take is the
+  same on both devices. A singer set up by hand keeps working as it is. Lines
+  already in the cache are not sung again. `NEOMUSIC_SINGER_DEVICE=cpu` goes
+  back to the CPU.
+- **The demo voice works from any score.** `sung "voices/english-demo"` is also
+  looked for in the singer's directory, and a voice folder without a recording
+  no longer hides a complete one.
+
 ## 1.0.3.1
 
 - **Clearer first words in sung lines.** NeoMusic now gives the singer 0.24 s

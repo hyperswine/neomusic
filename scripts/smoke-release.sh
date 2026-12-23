@@ -70,7 +70,8 @@ if command -v python3 >/dev/null 2>&1; then
   # unpacked binary into a fresh layout, so this also checks the archive has
   # what 'samples fetch' needs.
   sh "$pkg/scripts/test-samples-cli.sh" "$pkg/neomusic"
+  sh "$pkg/scripts/test-singer-cli.sh" "$pkg/neomusic"
 else
-  echo "python3 not found: skipped the samples fetch test" >&2
+  echo "python3 not found: skipped the samples and singer fetch tests" >&2
 fi
 echo "smoke test passed: $name $version"

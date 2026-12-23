@@ -204,6 +204,7 @@ Renders are deterministic (seeded noise and dither), so you can compare files.
 | `a note's strength must be within 0..1` / `a level cannot go below 0` | `vel 2`, negative level |
 | `global tuning must precede instrument declarations` | move `tuning` up |
 | `recording not found:` | `neomusic samples fetch`, or `NEOMUSIC_SAMPLES` (see above) |
+| `missing voice.wav`, `the singer (SoulX-Singer) is not installed` | `neomusic singer fetch` (about 3 GB) installs the singer and the `voices/english-demo` voice |
 | `view requires 12-EDO tuning` / `unpitched instruments need an explicit MIDI percussion mapping` | MIDI or staff limits: use `pitch KEY` |
 | `sheet cannot write the rhythm at beat X` | staff writes the 32nd grid and tuplets filling a 1/4–4 beat span of a bar; MIDI and audio accept any rhythm |
 
@@ -232,6 +233,7 @@ pending. Homebrew install (README) was not run here and depends on the deprecate
 ```sh
 cabal test                                        # Hedgehog, goldens, audio: passes
 python3 scripts/test_fetch_samples.py             # offline
+python3 scripts/test_fetch_singer.py              # offline
 for d in acoustic rock bass; do python3 examples/neomusic/$d/test_prepare.py; done
 cabal build all --project-file=cabal.project.pieces
 cabal run -v0 terra-bgm --project-file=cabal.project.pieces -- --check

@@ -239,7 +239,7 @@ def fixities(mods):
 
 # ------------------------------------------------------------------- CLI API
 
-COMMANDS = ["check", "play", "render", "export", "analyze", "samples"]
+COMMANDS = ["check", "play", "render", "export", "analyze", "samples", "singer"]
 
 # Exit statuses are part of the CLI contract. Each probe is deterministic and
 # needs no audio device, samples or network.
@@ -255,7 +255,7 @@ EXIT_PROBES = [
     ["check"], ["render", "examples/neomusic/twinkle.neomusic"],
     ["export", "foo", "examples/neomusic/twinkle.neomusic"],
     ["export", "midi", "examples/neomusic/twinkle.neomusic"],
-    ["samples"], ["samples", "bogus"],
+    ["samples"], ["samples", "bogus"], ["singer"], ["singer", "bogus"],
 ]
 
 
@@ -302,8 +302,8 @@ def cli_contract(binpath):
                 contract["options"].append(
                     f"{page}: {' '.join(flags)}" + (f" {default.group(0)}" if default else ""))
             # Flags named only inside usage lines are covered by usage.
-        # export/samples subcommands appear as "midi    description" rows.
-        if page in ("export", "samples"):
+        # export/samples/singer subcommands appear as "midi    description" rows.
+        if page in ("export", "samples", "singer"):
             for line in text.splitlines():
                 m = re.match(r"^(midi|sheet|staff|path|fetch|clean)\s{2,}", line)
                 if m:

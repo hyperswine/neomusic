@@ -37,6 +37,14 @@ neomusic samples fetch --only bass                     # ~300 MB of recorded bas
 neomusic play "$(brew --prefix)/share/neomusic/examples/neomusic/bass-recorded.neomusic"
 ```
 
+A score can sing: put words over the notes, as in `"ooh_ ahh" [7 9 12]`. Install the
+singer once, then render the example:
+
+```sh
+neomusic singer fetch                                  # about 3 GB; safe to run again
+neomusic render "$(brew --prefix)/share/neomusic/examples/neomusic/harbour-lights.neomusic" -o harbour-lights.wav
+```
+
 `neomusic --help` lists every command; `neomusic COMMAND --help` explains one.
 
 ## Words to sing
@@ -53,7 +61,8 @@ singer: "O-ver the hills, ooh_" [4 7 9 11 12:2 9:2]
 
 Checking the score, MIDI, numeric sheets and staves work right away, words
 included. Audio needs [SoulX-Singer](https://github.com/Soul-AILab/SoulX-Singer),
-a singing model you install yourself, and a short recording of the voice. See
+a singing model that `neomusic singer fetch` installs with a demo voice
+([the singer](#the-singer)). See
 [sung voices](docs/REFERENCE.md#sung-voices) in the reference,
 [Harbour Lights](examples/neomusic/harbour-lights.neomusic) and the
 [English demo voice](examples/neomusic/voices/english-demo/README.md).
@@ -163,6 +172,25 @@ names a missing recording fails with a message pointing here. Offline tests:
 `python3 scripts/test_fetch_samples.py`. See also
 [the samples note](docs/2026-10-14-NEOMUSIC-SAMPLES.md) and
 `examples/neomusic/vsco/make-sfz.py`.
+
+### The singer
+
+Sung voices are made by SoulX-Singer, a separate model (Apache 2.0) that
+neomusic does not install by itself. `neomusic singer fetch` downloads it, its
+own Python and an English demo voice into one directory, and checks every file
+against `scripts/singer.lock.json`:
+
+```sh
+neomusic singer path       # $NEOMUSIC_SINGER_HOME, else ~/.local/share/soulx-singer
+neomusic singer fetch      # about 3 GB to download, 4 GB on disk; needs only python3
+neomusic singer clean      # removes that directory (asks first; --yes to skip)
+```
+
+It runs on Apple Silicon Macs, where it uses the GPU, and on Linux (x86-64 and
+ARM64), where it uses the CPU. On an M4 Mac mini, singing takes about twice as long
+as the line lasts. Lines are cached, so a second render sings only what
+changed. `check`, MIDI, sheets and staves need no singer. More in
+[the reference](docs/REFERENCE.md#singer).
 
 Listen to [Last Train, Blue Hour](examples/neomusic/audio/last-train-blue-hour.mp3),
 a 2:40 J-pop/jazz piece for Salamander piano and both guitars. Its

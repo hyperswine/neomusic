@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name:           neomusic
-version:        1.0.3.1
+version:        1.0.4.0
 category:       Sound
 synopsis:       Algebraic music notation: .neomusic scores to audio, MIDI and piano sheets
 description:    Please see the README on GitHub at <https://github.com/hyperswine/neomusic#readme>
@@ -37,6 +37,7 @@ extra-source-files:
     examples/neomusic/voices/english-demo/README.md
     examples/neomusic/samples.lock.json
     scripts/*.py
+    scripts/*.json
     test/golden/neomusic/*.ly
     test/golden/regression/*.neomusic
     test/golden/regression/*.parse
@@ -91,6 +92,7 @@ library
   other-modules:
         NeoMusic.Chords
       , NeoMusic.Prelude
+      , NeoMusic.VoiceFolder
 
 -- The command line is not library API. It lives in a private sublibrary rather
 -- than inside the executable so the test suite can still test the parser
@@ -102,6 +104,7 @@ library cli
   exposed-modules:
         NeoMusic.Cli
       , NeoMusic.Samples
+      , NeoMusic.Singer
   -- Paths_neomusic gives --version the package version, so the two can't drift.
   other-modules:
         Paths_neomusic
@@ -130,6 +133,7 @@ test-suite neomusic-test
     , NeoMusicScoreTests
     , NeoMusicTests
     , SamplesTests
+    , SingerTests
     , VoiceTests
   build-depends: neomusic, neomusic:cli, hedgehog >=1.5 && <1.8
   ghc-options: -threaded -rtsopts -with-rtsopts=-N

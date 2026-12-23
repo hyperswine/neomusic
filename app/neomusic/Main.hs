@@ -26,6 +26,7 @@ import Data.Maybe (isJust)
 import Text.Printf (printf)
 import NeoMusic.Cli
 import NeoMusic.Samples (runSamples, samplesSearchPath)
+import NeoMusic.Singer (runSinger)
 import System.Process (callProcess, readProcessWithExitCode)
 import System.Exit (die, exitWith, ExitCode(..))
 
@@ -76,6 +77,7 @@ runCommand command = case command of
       callProcess program ["--pdf", "-o", dropExtension output, output]
   Analyze input opts -> analyzeFile opts input
   Samples sub -> runSamples sub
+  Singer sub -> runSinger sub
   -- Plain check reads no file but the score (not even NEOMUSIC_SAMPLES): loading
   -- recordings first would let a missing pack hide a score error.
   Check input False -> readFile input >>= orDie . checkDocument >>= summarize
