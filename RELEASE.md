@@ -1,4 +1,75 @@
-# Releasing NeoMusic
+# NeoMusic release notes
+
+[Downloads](https://github.com/hyperswine/neomusic/releases) · [Full changelog](CHANGELOG.md) · [Maintainer guide](#releasing-neomusic)
+
+## Unreleased
+
+[Blink Twice](examples/neomusic/blink-twice.neomusic) is a new 34-bar score
+for piano, strings and voice. The piano calls twice and the voice answers
+in bar 11. The score lists the samples and singer setup needed to render it.
+This is the only [change since 1.0.3.1](https://github.com/hyperswine/neomusic/compare/v1.0.3.1...main)
+to the example collection.
+
+## [1.0.3.1](https://github.com/hyperswine/neomusic/releases/tag/v1.0.3.1) · 23 December 2026
+
+**Recheck your voice recordings before rendering.** NeoMusic now checks that
+`voice.wav` and `voice.neomusic` have the same duration. If you built the
+English demo voice with the old command, repeat the [recording setup](examples/neomusic/voices/english-demo/README.md)
+to trim the WAV to the score.
+
+- The singer gets at least 0.24 seconds of rest before each line and a short
+  fade-in. First consonants come through more clearly without moving notes.
+- Lines with pitch effects ease between notes and add light vibrato on
+  sustained pitches. The first render regenerates affected cached phrases.
+- The VS Code extension recognises `sung` and can open a voice folder's score.
+
+## [1.0.3.0](https://github.com/hyperswine/neomusic/releases/tag/v1.0.3.0) · 22 December 2026
+
+Add syllables and holds directly to a melody, for example `"ooh_ ahh" [7 9 12]`.
+MIDI, numeric sheets and staff exports include lyrics without a singer.
+For sung audio, install SoulX-Singer separately and use `sung "folder"` with
+a reference voice. Try [Harbour Lights](examples/neomusic/harbour-lights.neomusic).
+
+## [1.0.2.0](https://github.com/hyperswine/neomusic/releases/tag/v1.0.2.0) · 20 December 2026
+
+Staff export engraves tuplets that previously fell outside the supported
+rhythm grid. Add `--dynamics` for markings derived from attack strength or
+`--legend gtr=guitar,lh=piano` for chord diagrams. Both options are opt-in.
+
+## [1.0.1.0](https://github.com/hyperswine/neomusic/releases/tag/v1.0.1.0) · 17 December 2026
+
+Sample downloads refuse nonempty folders without a NeoMusic marker.
+**If a 1.0.0.0 fetch failed in a personal folder, avoid running
+`samples clean` there.** That version could leave a marker behind.
+Use a dedicated samples directory. Asset checks also catch truncated WAV
+data and incomplete audio frames.
+
+## [1.0.0.0](https://github.com/hyperswine/neomusic/releases/tag/v1.0.0.0) · 14 December 2026
+
+The first stable release defines the [1.x compatibility guarantees](docs/2026-12-14-V1-RELEASE-CRITERIA.md).
+Install with `brew install hyperswine/tap/neomusic`.
+
+| If you used 0.x | Use in 1.x |
+| --- | --- |
+| `neomusic midi FILE` | `neomusic export midi FILE`. The same change applies to `sheet` and `staff`. |
+| `neomusic hybrid FILE -o OUT.html` | `neomusic export sheet FILE -o OUT.html --flat` |
+| `neomusic play FILE -o OUT.wav` | `neomusic render FILE -o OUT.wav` |
+| Scripts expecting status 1 on bad arguments | Handle 2 for usage errors and 1 for command failures. |
+| `NeoMusic.Signal.Wave` | `NeoMusic.Signal.SignalWave`. The audio type stays `NeoMusic.Audio.Wave`. |
+
+The [changelog](CHANGELOG.md#1000) covers the remaining Haskell API changes.
+
+## Earlier versions
+
+| Version | Highlight |
+| --- | --- |
+| [0.3.0.0](https://github.com/hyperswine/neomusic/tree/v0.3.0.0) | Source tag for the Canopy Lights III note. No GitHub release was published. |
+| [0.2.0.0](https://github.com/hyperswine/neomusic/releases/tag/v0.2.0.0) | Undertow demonstrated synthetic voices blended into the mix. |
+| [0.1.0.0](https://github.com/hyperswine/neomusic/releases/tag/v0.1.0.0) | First tagged version after the split from HaskPlayground. |
+
+---
+
+## Releasing NeoMusic
 
 ## Decide what changed
 
