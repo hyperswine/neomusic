@@ -5,7 +5,7 @@ Zero-dependency LSP 3.17 language server (`server/server.js`) and VS Code extens
 ## Features
 
 - **Semantic Highlighting** — distinguishes headers, `sound` definitions, `instrument` declarations, part tracks, user bindings, `#number` and music parameters, prelude functions, built-in synth presets, voice/mod keywords, quoted SFZ/WAV paths, numbers, rests, and comments.
-- **Go to Definition** (`F12` / Cmd+Click) — jumps to `sound` definitions, `instrument` declarations (from part tracks and `choke` targets), user bindings, local parameters, and quoted `.sfz`/`.wav` asset files on disk.
+- **Go to Definition** (`F12` / Cmd+Click) — jumps to `sound` definitions, `instrument` declarations (from part tracks and `choke` targets), user bindings, local parameters, quoted `.sfz`/`.wav` asset files on disk, and the score inside a `sung` voice folder.
 - **Hover Documentation** — shows signatures, definitions, and leading doc comments for user symbols, full docs for all language keywords, built-in synth presets, and prelude functions, plus resolution status for quoted `.sfz`/`.wav` paths.
 - **Symbol Outline** (`Cmd+Shift+O` / Outline view) — structured outline of Headers, Sounds, Instruments, Bindings, and Parts.
 - **Error Squiggles** — instant static diagnostics (duplicates, unknown sounds/instruments/bindings/choke targets, reserved names, unbalanced delimiters, missing sample files) supplemented by background `neomusic check` diagnostics.

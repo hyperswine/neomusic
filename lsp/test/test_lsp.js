@@ -5,7 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
-const { analyzeDocument, findRefAt, TOKEN_TYPES } = require('../server/analyzer');
+const { analyzeDocument, findRefAt, TOKEN_TYPES, RESERVED, VOICE_WORDS } = require('../server/analyzer');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const EXAMPLES = path.join(REPO_ROOT, 'examples', 'neomusic');
@@ -29,14 +29,9 @@ const SAMPLES_DIRS = [
 ].filter((d) => d && fs.existsSync(d));
 
 function testRealScoresZeroErrors() {
-  const files = [
-    'sigil-ritual.neomusic',
-    'sigil-night.neomusic',
-    'sigil-sanctum.neomusic',
-    'sigil-boss.neomusic',
-    'piano-releases.neomusic',
-    'canopy-lights-v3.neomusic',
-  ];
+  // Every example, so a score that uses a new word can't be left out.
+  const files = fs.readdirSync(EXAMPLES).filter((f) => f.endsWith('.neomusic'));
+  assert.ok(files.includes('harbour-lights.neomusic'), 'the sung example is covered');
   for (const name of files) {
     const full = path.join(EXAMPLES, name);
     const text = fs.readFileSync(full, 'utf8');
@@ -56,9 +51,55 @@ function testRealScoresZeroErrors() {
       assert.ok(res.semanticTokensData[i + 2] > 0, `${name}: non-positive token length`);
       assert.ok(res.semanticTokensData[i + 3] >= 0 && res.semanticTokensData[i + 3] < TOKEN_TYPES.length, `${name}: invalid tokenType`);
     }
-    assert.ok(res.documentSymbols.length >= 3, `${name}: expected grouped documentSymbols`);
+    const groups = res.documentSymbols.map((s) => s.name);
+    // presets.neomusic only defines sounds; a score with parts also has headers and instruments.
+    assert.ok(groups.length >= (groups.includes('Parts') ? 3 : 1), `${name}: expected grouped documentSymbols`);
   }
-  console.log('✓ static analysis passed with 0 errors across 6 real .neomusic scores');
+  console.log(`✓ static analysis passed with 0 errors across ${files.length} real .neomusic scores`);
+}
+
+// The language decides which words exist. Read them from its source, so adding
+// one there fails here until the editor knows it too.
+function testWordsMatchTheLanguage() {
+  const language = fs.readFileSync(path.join(REPO_ROOT, 'src', 'NeoMusic', 'Language.hs'), 'utf8');
+  const list = (name) => {
+    const m = language.match(new RegExp(`^${name} = \\[(.*)\\]$`, 'm'));
+    assert.ok(m, `Language.hs defines ${name} on one line`);
+    return m[1].split(',').map((w) => w.trim().replace(/"/g, '')).sort();
+  };
+  assert.deepStrictEqual([...VOICE_WORDS].sort(), list('voiceWords'), 'voice words match Language.hs');
+  assert.deepStrictEqual([...RESERVED].sort(), list('reserved'), 'reserved words match Language.hs');
+
+  const grammar = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'syntaxes', 'neomusic.tmLanguage.json'), 'utf8'));
+  const coloured = new RegExp(`^${grammar.repository.keyword.match}$`);
+  const plain = [...VOICE_WORDS].filter((w) => !coloured.test(w));
+  assert.deepStrictEqual(plain, [], 'every voice word is highlighted');
+  console.log('✓ voice and reserved words match the language');
+}
+
+function testSungVoice() {
+  const text = [
+    'sound alto = gain 0.9 (sung "voices/english-demo")',
+    'sound lost = sung "voices/nobody"',
+    'sound sung = sine',
+    'instrument singer = alto',
+    'singer: "ooh_ ahh" [7 9 12]',
+  ].join('\n');
+  const file = path.join(EXAMPLES, 'sung-test.neomusic');
+  const res = analyzeDocument(text, pathToFileURL(file).toString(), { filePath: file, sampleDirs: [] });
+  const at = (line, word) => findRefAt(res, { line, character: text.split('\n')[line].indexOf(word) + 1 });
+
+  assert.deepStrictEqual(
+    res.diagnostics.map((d) => [d.range.start.line, d.severity, d.message.split(' (')[0]]),
+    [[2, 1, "A sound cannot be named 'sung'"], [1, 2, 'Asset not found: "voices/nobody"']],
+    'only the reserved name and the missing folder are reported'
+  );
+  assert.ok(at(0, 'sung').hover.includes('voice.neomusic'), 'hover doc on `sung`');
+  assert.ok(
+    at(0, 'voices/english-demo').defTarget.uri.endsWith('/voices/english-demo/voice.neomusic'),
+    'goto definition opens the score in a voice folder'
+  );
+  console.log('✓ sung voices and lyrics passed');
 }
 
 function testHoverGotoAndDiagnostics() {
@@ -251,6 +292,8 @@ function testLspStdioRoundTrip() {
 
 (async () => {
   testRealScoresZeroErrors();
+  testWordsMatchTheLanguage();
+  testSungVoice();
   testHoverGotoAndDiagnostics();
   await testLspStdioRoundTrip();
   console.log('All NeoMusic LSP tests passed.');

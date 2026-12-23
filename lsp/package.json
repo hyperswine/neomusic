@@ -2,7 +2,7 @@
   "name": "neomusic-lsp",
   "displayName": "NeoMusic",
   "description": "Language Server Protocol extension for NeoMusic (.neomusic) scores: semantic highlighting, go-to-definition, hover docs, symbol outline, and live error diagnostics.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "publisher": "hyperswine",
   "icon": "media/neomusic.png",
   "license": "MIT",

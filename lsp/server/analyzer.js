@@ -65,7 +65,7 @@ const EXPR_KEYWORDS = new Set([
 ]);
 
 const VOICE_WORDS = new Set([
-  'tone', 'noise', 'plucked', 'sampled', 'releases', 'gain', 'bend',
+  'tone', 'noise', 'plucked', 'sampled', 'releases', 'sung', 'gain', 'bend',
   'lowpass', 'highpass', 'bandpass', 'drive', 'unison', 'pan', 'bus',
 ]);
 
@@ -151,6 +151,7 @@ const KEYWORD_DOCS = {
   lag: '**`lag [across] <beats> <music>`**\n\nShifts note onset timing by `<beats>` (positive = late, negative = early).',
   sampled: '**`sampled "<path.sfz>"`**\n\nVoice source that plays attack/sustain regions from an SFZ sample map.',
   releases: '**`releases "<path.sfz>"`**\n\nVoice source that plays `trigger=release` regions from an SFZ sample map at note-off (e.g. piano dampers).',
+  sung: '**`sung "<folder>"`**\n\nVoice source that sings the quoted words in front of its notes (`"ooh_ ahh" [7 9 12]`), in the voice of the folder\'s `voice.wav` and `voice.neomusic`. Audio needs SoulX-Singer; `check` and the exports do not.',
   bus: '**`bus <voice>`**\n\nSums all simultaneous notes of this voice before applying outer shapers (e.g. shared guitar amp `drive`).',
   drive: '**`drive <amount> <voice>`**\n\nAntialiased waveshaper saturation/overdrive. Usually placed outside `bus`.',
   choke: '**`choke <inst1[,inst2,...]>`**\n\nInstrument attribute: when this instrument plays a note, any ringing notes of the named instrument(s) end immediately (e.g. closed hi-hat choking open hi-hat).',
@@ -378,6 +379,15 @@ function resolveAssetPath(assetRel, docFilePath, sampleDirs) {
     if (fs.existsSync(p)) return p;
   }
   return null;
+}
+
+/**
+ * The file to open for a resolved asset. A sung voice is a folder, which an
+ * editor can't show, so open the score inside it.
+ */
+function assetFile(resolved) {
+  const score = path.join(resolved, 'voice.neomusic');
+  return fs.existsSync(score) ? score : resolved;
 }
 
 /**
@@ -701,7 +711,7 @@ function analyzeDocument(text, uri, options = {}) {
       addRef(
         tok,
         `**asset** \`${tok.value}\`\n\nResolved: \`${resolved}\``,
-        { uri: pathToFileURL(resolved).toString(), range: makeRange(0, 0, 0) }
+        { uri: pathToFileURL(assetFile(resolved)).toString(), range: makeRange(0, 0, 0) }
       );
     } else {
       addRef(tok, `**asset** \`${tok.value}\`\n\n*Not found relative to score or \`NEOMUSIC_SAMPLES\`.*`, null);
@@ -1141,6 +1151,8 @@ module.exports = {
   TOKEN_MODIFIERS,
   SymbolKind,
   DiagnosticSeverity,
+  RESERVED,
+  VOICE_WORDS,
   analyzeDocument,
   findRefAt,
   parseCliDiagnostics,

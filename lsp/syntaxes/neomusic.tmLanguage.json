@@ -39,7 +39,7 @@
     },
     "keyword": {
       "name": "keyword.other.neomusic",
-      "match": "\\b(stretch|rev|inv|gate|pedal|speed|cycle|pitch|level|strength|dynamics|across|glide|lag|sine|square|triangle|saw|noise|start|cents|from|osc|amp|cutoff|resonance|highpass|lowpass|bandpass|width|tone|plucked|sampled|releases|gain|bend|drive|unison|pan|bus|adsr|linear|approach|then|release|lfo|hz|filter|velocity|space|hall|none|room|damping|wet|predelay|peak|tail|rate|bits|normalize|staff|send|choke|mono|strings|at|up|detune|conductor)\\b"
+      "match": "\\b(stretch|rev|inv|gate|pedal|speed|cycle|pitch|level|strength|dynamics|across|glide|lag|sine|square|triangle|saw|noise|start|cents|from|osc|amp|cutoff|resonance|highpass|lowpass|bandpass|width|tone|plucked|sampled|releases|sung|gain|bend|drive|unison|pan|bus|adsr|linear|approach|then|release|lfo|hz|filter|velocity|space|hall|none|room|damping|wet|predelay|peak|tail|rate|bits|normalize|staff|send|choke|mono|strings|at|up|detune|conductor)\\b"
     },
     "number": {
       "name": "constant.numeric.neomusic",
