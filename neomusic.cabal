@@ -1,6 +1,6 @@
 cabal-version: 3.0
 name:           neomusic
-version:        1.0.3.0
+version:        1.0.3.1
 category:       Sound
 synopsis:       Algebraic music notation: .neomusic scores to audio, MIDI and piano sheets
 description:    Please see the README on GitHub at <https://github.com/hyperswine/neomusic#readme>

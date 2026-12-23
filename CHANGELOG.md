@@ -4,7 +4,7 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 (`MAJOR.MAJOR.MINOR.PATCH`, so 1.0.0.0 is the first stable release). After
 1.0, every change starts as a GitHub issue; see `CONTRIBUTING.md`.
 
-## Unreleased
+## 1.0.3.1
 
 - **Clearer first words in sung lines.** NeoMusic now gives the singer 0.24 s
   of rest before each line, so it no longer swallows the first consonant, and
@@ -17,6 +17,17 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
   [English demo setup](examples/neomusic/voices/english-demo/README.md) had
   this fault and now cuts its recording to length. If you made `voice.wav`
   with the old command, run the new one.
+- **Shaped pitch in sung glides, bends and vibrato.** A line that uses them now
+  eases from note to note, starts slightly low after a rest and adds a light
+  vibrato to long steady notes. The singer also takes the reference voice's
+  pitch from its recording instead of its notes. These lines are sung again on
+  the first render.
+- **The editor knows `sung`.** The VS Code extension (1.0.1) reported it as an
+  unknown word. It now highlights and explains it, and opens a voice folder at
+  its score.
+- **Reference.** Sung words, where sung lines are cached and where neomusic
+  looks for the singer are now described, as is what a Hackage install leaves
+  out.
 
 ## 1.0.3.0
 
