@@ -1,0 +1,166 @@
+-- Blink Twice
+-- A song for the last ferry. 34 bars, 4/4, 84 bpm.
+-- The piano calls twice in the first two bars. The voice answers in bar 11.
+--
+-- Audio uses SoulX-Singer and voices/english-demo (see that folder's README).
+-- The grand and cellos use Salamander and VSCO 2 CE.
+--   neomusic samples fetch --only acoustic,vsco
+--   neomusic check --assets blink-twice.neomusic
+--   neomusic render blink-twice.neomusic -o Blink-Twice.wav
+-- The lyric groups each occupy two bars, including the breath at the end.
+
+tempo 84
+meter 4
+key C
+tuning 12 at C4
+reverb hall wet 0.28
+master rate 44100 bits 24 peak 0.84 tail 1.6
+
+sound closeVoice = gain 0.92 (lowpass (hz 7800) 0 (sung "voices/english-demo"))
+sound grand = gain ((0.6 + 0.4 * velocity) * adsr 0.001 0 1 0.17) sampled "acoustic/salamander.sfz"
+  + releases "acoustic/salamander.sfz"
+sound bowed = gain ((0.48 + 0.52 * velocity) * adsr 0.16 0 1 0.35) sampled "vsco/cellos.sfz"
+instrument left = grand staff bass gain 0.77 pan -0.16 send 0.2
+instrument right = grand staff treble gain 0.91 pan 0.16 send 0.23
+instrument strings = bowed staff bass gain 2.15 pan -0.22 send 0.35
+instrument singer = closeVoice staff treble gain 0.82 send 0.34
+
+-- Leave a few milliseconds at each cut for the beginning and end of a breath.
+breath x = level across {0:0 1/350:1 24/25:1 199/200:0 1:0} [x]
+
+-- Verse, bars 3-10. The high C first appears on "name".
+rain = breath ["Last boat home and the rain comes down" [
+  4:1/2 7:1/2 9:3/2 7:1/2 4:1/2 7:3/2 4:1/2 pitch (cents 15 * sine 7/2) [2:3/2] ]] _
+glass = breath ["I trace your name where the glass clouds o-ver" [
+  4:1/2 9 7:1/2 12 11:1/2 9:1/2   7 4:3/4 7:3/4 4 ]] _:1/2
+town = breath ["All I can see of our lit-tle town_" [
+  9 7:1/2 9:1/2 12 9:1/2 7:1/2   4:1/2 2:1/2 4 7 ]] _
+gold = breath ["Is a string of gold on the wa-ter" [
+  2:1/2 4:1/2 5 4:1/2 9:3/2   7:1/2 9:1/2 7 2 ]] _
+verse = rain glass town gold
+
+-- Chorus, bars 11-18. The A-flat in the last line turns F major to F minor.
+pulse = glide 1/5 [9:1/2 12:3/2] 9 _:1/2
+shimmer x = pitch (cents 21 * sine 7/2) [x]
+call = breath ["Blink twice love so I know it's you" [
+  pulse 7:1/2 9:1/2 11 9:1/2 shimmer [7:3/2] ]] _:1/2
+window = breath ["One small win-dow in a sea of blue" [
+  7:1/2 11:1/2 14 12 11:1/2 7:1/2   9:3/2 7:1/2 4:3/2 ]] _:1/2
+shore = breath ["A thou-sand lights on the far shore shine_" [
+  2:1/2 5 4:1/2 9 7:1/2 9:1/2   12 11:1/2 9 7 ]] _:1/2
+mine = breath ["On-ly one can an-swer mine" [
+  8 7:1/2 5:3/2 2   4:3/4 2:3/4 0:3/2 ]] _
+chorus = call window shore mine
+
+-- Bridge, bars 19-24. The last two bars are sung on open vowels.
+torch = breath ["I hold my torch to the win-dow pane" [
+  0:1/2 4 2:1/2 4:3/2 7:1/2   9:1/2 11 9:1/2 7:3/2 ]] _:1/2
+twiceRain = breath ["Once then twice through the pour-ing rain" [
+  5:3/2 7:1/2 9:3/2 7:1/2   9:1/2 12 11:1/2 9:3/2 ]] _:1/2
+tide = breath ["ooh__ ahh__" [
+  glide 1/4 [5 9 12:2]   11 9:1/2 shimmer [7:2] ]] _:1/2
+bridge = torch twiceRain level across {0:0.78 1/2:1 1:0.78} [tide]
+
+-- The reply, bars 25-32, with a higher second line and a longer resolution.
+reply = breath ["Blink twice love now I know it's you" [
+  pulse 7:1/2 9:1/2 11 9:1/2 shimmer [7:3/2] ]] _:1/2
+highWindow = breath ["One small win-dow in a sea of blue_" [
+  7:1/2 11:1/2 14 12 11:1/2 12:1/2   16 14:1/2 12 9 ]] _:1/2
+home = breath ["On-ly one can an-swer mine__" [
+  8 7:1/2 5:3/2 2   4:1/2 2:1/2 glide 1/5 [4 2] shimmer [0] ]]
+returning = reply highWindow shore home
+
+singer: _:8 level across 0.88 -> 1 [verse] chorus
+  bridge returning _:8
+
+-- Left hand. A fresh pedal on each change keeps the descending bass clear.
+-- The same F to F minor turn comes back in half the time in the coda.
+driftBass #root #fifth #ten = pedal [
+  root:3/2 vel 0.78 [fifth:1/2] ten:3/2 vel 0.7 [fifth:1/2] ]
+wake #root #fifth #oct #ten = pedal [
+  root:1/2 vel 0.76 [[fifth oct]:1/2] ten:1/2
+  vel 0.75 [[oct fifth]:1/2] oct:1/2 vel 0.65 [fifth:1/2] ]
+deep #root #fifth #oct #ten = pedal [
+  [root & [root + 12]] vel 0.78 [fifth:1/2] ten:1/2
+  vel 0.8 [oct:1/2 fifth:1/2] ten:1/2 vel 0.66 [oct:1/2] ]
+
+openingBass = driftBass -24 -17 -8   driftBass -25 -17 -10
+verseBass = openingBass
+  driftBass -27 -20 -12   driftBass -29 -17 -13
+  wake -19 -12 -7 -3      wake -20 -12 -8 -5
+  wake -22 -15 -10 -7     pedal [-29:3/2 -17:1/2 -10 -13]
+chBass = wake -19 -12 -7 -3     wake -17 -10 -5 -1
+  wake -20 -13 -8 -5            wake -27 -20 -15 -12
+  wake -22 -15 -10 -7           wake -29 -22 -17 -13
+  driftBass -19 -12 -4          driftBass -24 -17 -8
+middleBass = pedal [-15:2 -8:2]   pedal [-17:2 -10:2]
+  driftBass -19 -12 -3           driftBass -25 -17 -10
+  wake -22 -15 -10 -7            pedal [-29 -17:1/2 -10:1/2 -5 -17:1/2 -20:1/2]
+replyBass = deep -31 -24 -19 -15  deep -31 -22 -19 -13
+  deep -32 -25 -20 -17          deep -27 -20 -15 -12
+  deep -22 -15 -10 -7           deep -29 -22 -17 -13
+  driftBass -28 -16 -12         pedal [-24 -17 -8:2]
+endBass = pedal [-19 -12] pedal [-16 -12] pedal [-24:1/2 -17:1/2 -12:3]
+
+left: humanize 8 [
+  vel 0.58 [openingBass] strength across 0.44 -> 0.58 [verseBass]
+  vel 0.57 [chBass] strength across 0.38 -> 0.56 [middleBass]
+  vel 0.6 [replyBass] strength across 0.44 -> 0.32 [endBass] ]
+
+-- Right hand. Two short high notes leave a hole in the next bar for an echo.
+lamps = pedal [(4 7):3/2 14:1/2 16 21:1/2 24:1/2]
+  pedal [(2 7 11):3/2 14:1/2 19 16:1/2 14:1/2]
+firstStreet = pedal [_:1/2 (0 4 7):3/2 2:1/2 4:1/2 (2 7)]
+  pedal [_ (2 7):3/2 11:1/2 14:1/2 19:1/2]
+  pedal [(0 4 7):3/2 11:1/2 12 4]
+  pedal [_:1/2 (-1 2 7):3/2 11:3/2 14:1/2]
+secondStreet = pedal [_:1/2 (0 4 9) 7:1/2 12:3/2 9:1/2]
+  pedal [(-5 0 4):3/2 7:1/2 14 16:1/2 19:1/2]
+  pedal [(0 4 5):3/2 9:1/2 12 16]
+  pedal [(0 2 7):2] pedal [(-1 2 5) 9:1/2 11:1/2]
+
+-- A chord off the beat, a falling inner voice, then the answering pair.
+light #a #b #c #d #e = pedal [
+  _:1/2 [a & b & c] vel 0.84 [d:1/2 c:1/2 b:1/2] [a & e] ]
+harbour = light 0 4 9 12 7    light 2 7 11 14 9
+  light 2 7 11 14 4          pedal [(0 4 7) 11:1/2 12:1/2 16 21:1/2 24:1/2]
+  light 0 5 9 12 4           pedal [(2 5 12):3/2 11:1/2 9 (2 5 7)]
+  pedal [(0 2 8):3/2 7:1/2 5 2]
+  pedal [(-5 0 4):2 7 14:1/2 16:1/2]
+
+middle = pedal [(-5 0 4):3 _:1/2 11:1/2]
+  pedal [(-1 2 4):2 7 11]
+  pedal [(0 4 9):2 21:1/2 24:1/2 16]
+  pedal [(2 7 12):2 (2 7 11):2]
+  pedal [0:1/2 4:1/2 5:1/2 9:1/2 12 16:1/2 14:1/2]
+  pedal [(2 5 12):3/2 11:1/2 9:1/2 7:1/2 14:1/2 19:1/2]
+
+-- Open up the voicings for the last eight sung bars.
+lastLights = pedal [(0 4 9) 12:1/2 16 (7 12 21) 19:1/2]
+  pedal [(2 7 11) 14:1/2 19:1/2 (7 11 14):3/2 9:1/2]
+  pedal [(2 7 11):3/2 14:1/2 19 23:1/2 19:1/2]
+  pedal [(4 7 12) 16:1/2 19:1/2 21 24:1/2 21:1/2]
+  pedal [(0 4 9) 12:1/2 17:1/2 16 (5 9 12)]
+  pedal [(2 5 12):3/2 11:1/2 (2 5 9) 14:1/2 19:1/2]
+  pedal [(0 5 8):3/2 7:1/2 (0 2 5) 2]
+  pedal [(-5 0 4):2 7:1/2 12:1/2 (4 14)]
+fadeLights = pedal [(0 4 9) 21:1/2 24:1/2] pedal [(2 5 8) 19]
+  pedal [4:1/4 7:1/4 14:1/4 16:1/4 24:3]
+
+right: humanize 17 [
+  vel 0.69 [lamps] vel 0.46 [firstStreet] vel 0.52 [secondStreet]
+  vel 0.54 [harbour] strength across 0.4 -> 0.56 [middle]
+  vel 0.59 [lastLights] strength across 0.54 -> 0.36 [fadeLights] ]
+
+-- The cellos wait until the first chorus. A slow countermelody moves
+-- against the piano bass, then falls quiet under the last "mine".
+bow x = level across {0:0.55 2/5:1 4/5:0.9 1:0.48} [gate 1.035 [x]]
+below = bow [-7:3 -5 -1:2 -3 -5] bow [-8:3 -5 -3:2 -5:2]
+  bow [-7:2 -3:2 -5:3 -1] bow [-4:2 -7 -10 -12:4]
+openSea = bow [-15:3 -12 -10:2 -8:2] bow [-7:3 -3 -5:4]
+  bow [-10:2 -7:2 -5:2 -1:2]
+rise = bow [-3:3 -5 -1:2 -3 -5] bow [-8:3 -5 0:2 -3:2]
+  bow [-7:2 -3:2 0 -1 -3 -5] bow [-4:2 -7:2 -12:4]
+
+strings: _:40 vel 0.43 [below] vel 0.36 [openSea] vel 0.46 [rise] _:8
+conductor: _:128 rit 0.71 [_:8]
