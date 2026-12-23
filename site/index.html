@@ -42,7 +42,7 @@ left:  la lb lc lc la lb</code></pre>
 <pre><code>brew install hyperswine/tap/neomusic
 neomusic --version</code></pre>
 <p>Homebrew installs <code>ffmpeg</code> with it, which every format except WAV uses. Other tools are optional:
-<code>lilypond</code> for <code>export staff --pdf</code>, <code>python3</code> for <code>samples fetch</code>.
+<code>lilypond</code> for <code>export staff --pdf</code>, <code>python3</code> for <code>samples fetch</code> and sung audio.
 Archives with checksums are also on the <a href="https://github.com/hyperswine/neomusic/releases">releases page</a>, and
 <code>cabal install exe:neomusic</code> builds from source with GHC 9.8.</p>
 <p>Recorded instruments (piano, strings, guitars, bass, drums) come separately, about 5 GB in all, so fetch only what you use:</p>
@@ -66,4 +66,17 @@ neomusic export staff twinkle.neomusic -o twinkle.ly --pdf   # needs lilypond</c
 <p><code>neomusic --help</code> lists every command, and <code>neomusic COMMAND --help</code> explains one.
 Exit status is 0 on success, 1 when a command fails, and 2 for a usage error.
 Next: <a href="examples.html">examples</a>, then <a href="reference.html">the reference</a>.</p>
+</section>
+
+<section id="singing">
+<h2>Words to sing</h2>
+<p>Put the words in quotes in front of the notes, one syllable to a note. A hyphen splits a word,
+and an underscore holds the syllable for one more note:</p>
+<pre><code>sound alto = sung "voices/english-demo"
+instrument singer = alto staff treble
+
+singer: "O-ver the hills, ooh_" [4 7 9 11 12:2 9:2]</code></pre>
+<p>Checking the score, MIDI, numeric sheets and staves work right away, words included. Audio needs
+<a href="https://github.com/Soul-AILab/SoulX-Singer">SoulX-Singer</a>, a singing model you install yourself,
+and a short recording of the voice. See <a href="reference.html#sung-voices">sung voices</a> in the reference.</p>
 </section>

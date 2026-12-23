@@ -39,6 +39,25 @@ neomusic play "$(brew --prefix)/share/neomusic/examples/neomusic/bass-recorded.n
 
 `neomusic --help` lists every command; `neomusic COMMAND --help` explains one.
 
+## Words to sing
+
+Put the words in quotes in front of the notes, one syllable to a note. A hyphen
+splits a word, and an underscore holds the syllable for one more note:
+
+```text
+sound alto = sung "voices/english-demo"
+instrument singer = alto staff treble
+
+singer: "O-ver the hills, ooh_" [4 7 9 11 12:2 9:2]
+```
+
+Checking the score, MIDI, numeric sheets and staves work right away, words
+included. Audio needs [SoulX-Singer](https://github.com/Soul-AILab/SoulX-Singer),
+a singing model you install yourself, and a short recording of the voice. See
+[sung voices](docs/REFERENCE.md#sung-voices) in the reference,
+[Harbour Lights](examples/neomusic/harbour-lights.neomusic) and the
+[English demo voice](examples/neomusic/voices/english-demo/README.md).
+
 ## Install with Homebrew
 
 From 1.0.0.0, NeoMusic ships prebuilt binaries for macOS (Apple Silicon),
@@ -62,7 +81,8 @@ the Hackage `index-state`, so dependency resolution is reproducible without
 pinning an exact compiler. With several GHCs installed, pick one with
 `cabal build all -w ghc-9.8.4`. The Hackage package (`cabal install
 neomusic`) builds and passes its tests with GHC 9.8, 9.10, 9.12 and 9.14
-(see `tested-with` in `neomusic.cabal`).
+(see `tested-with` in `neomusic.cabal`). It leaves out the helper scripts, so
+`samples fetch` and sung audio need Homebrew, a release archive or a checkout.
 
 ```bash
 cabal build all
@@ -96,7 +116,7 @@ the new version's API snapshot.
 
 | path | what it is |
 |---|---|
-| `src/NeoMusic/` | the library: `Score`, `Signal`, `Language`, `Audio`, `Recording`, `Midi`, `Numeric`, `Sheet`, and the prelude |
+| `src/NeoMusic/` | the library: `Score`, `Signal`, `Language`, `Audio`, `Recording`, `Voice`, `Midi`, `Numeric`, `Sheet`, and the prelude |
 | `app/neomusic`, `app/cli` | the `neomusic` command and its argument parser (a private library, not API) |
 | `pieces/` | personal pieces written against the library directly (`screw-bgm`, `screw-anime`, `terra-bgm`), a separate package not built by default: `cabal build all --project-file=cabal.project.pieces` |
 | `examples/neomusic/` | example scores, SFZ instrument maps for VSCO 2 CE, Salamander and Meta guitars, Big Rusty Drums and a direct electric guitar, and room impulse tooling |

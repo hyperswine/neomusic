@@ -395,6 +395,20 @@ and lengths only say when.
 - **Rooms:** a room's impulse response must be mono or stereo; convert other
   layouts first.
 
+**Sung words.** A quoted string in front of a group gives its notes words, on
+any part. Words split at spaces and hyphens, each syllable takes the next note,
+and `_` holds it for one more; rests take none. `sung "folder"` is a source that
+sings them, in the voice of the folder's `voice.wav` and `voice.neomusic`:
+
+```
+sound alto = gain 0.9 (sung "voices/english-demo")
+instrument singer = alto staff treble
+singer: "O-ver the hills, ooh_" [4 7 9 11 12:2 9:2]
+```
+
+Audio needs SoulX-Singer, installed separately; `check` and the views do not. See
+`2026-12-20-VOICE-LINES.md` and `examples/neomusic/harbour-lights.neomusic`.
+
 **Mix.** `reverb [hall|none] [room x] [damping x] [width x] [wet x]
 [predelay x]` sets the reverb, starting from none unless `hall` is named. Its
 values, like `master`'s, are exact numbers (`wet 1/2`).

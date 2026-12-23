@@ -92,6 +92,7 @@ only), `reverb`, `master`.
 | `a b` / `a & b` / `[ ... ]` | sequence / parallel / group |
 | `x + 5`, `x - 5`, `x*3` | transpose, repeat (suffixes, left to right) |
 | `stretch 2 [x]` `rev [x]` `inv [x]` | time, retrograde, inversion |
+| `"O-ver the hills, ooh_" [x]` | words for `x`: one syllable a note, `_` holds one more note, rests take none; counts must match |
 | `name = ...`, `f y #n = ...` | binding; function with music (`y`) and number (`#n`) parameters |
 | `gate 1/2 [x]` `pedal [x]` | sounding length as a ratio; hold to the group's end |
 | `strength 0.5 [x]`, `vel 0.5 [x]` | attack strength 0..1: MIDI velocity, sample layer |
@@ -117,7 +118,8 @@ reeseBass subBass kick snare hat noiseSweep` (`piano` is synthesized).
 
 **Sounds:** `sound N from BASE` plus `osc/amp/pitch/cutoff/resonance/highpass/width`
 lines, or a voice graph: sources `tone W`, `noise`, `plucked d b`,
-`sampled "f.sfz"`, `releases "f.sfz"` (note-off samples); shapers `gain bend
+`sampled "f.sfz"`, `releases "f.sfz"` (note-off samples), `sung "folder"` (sings the
+part's words; audio needs SoulX-Singer and takes minutes for a song); shapers `gain bend
 lowpass highpass bandpass drive unison pan bus`. Envelopes here are in seconds.
 Full tables: LANGUAGE "Sounds", "Voices", "A bus". `releases`, `choke` and
 `mono strings` are described only in [SMT-SUITE](docs/2026-11-27-SMT-SUITE.md).

@@ -1,6 +1,8 @@
 # Voice lines: words a score sings
 
-Kind: intent, proposal. Nothing here is implemented yet. Issue: #41.
+Kind: intent and implementation record for an addition in 1.x. Sung lines shipped
+in 1.0.3.0, and the dated sections at the end record what changed since. Spoken
+lines are not implemented. Issue: #41.
 
 ## Problem
 
@@ -216,3 +218,24 @@ can be compared on the same take.
 
 Lines with a written glide, bend or vibrato are still the least clear: 7 of
 their 29 words were misheard, against 3 of 77 in the others.
+
+## 2026-12-23: shaping the written pitch
+
+For a line with a glide, bend or vibrato, the model follows the pitch curve the
+score writes, which is flat within a note and jumps between notes. The runner now
+shapes that curve first (`humanize_f0_contour` in `scripts/voice-runner.py`):
+
+- A jump of 50 cents or more is eased over 80 to 120 ms.
+- The first note after a rest, if it lasts 0.24 s or more, starts 22 to 30 cents
+  low and reaches its pitch within 80 ms.
+- A steady note of 0.56 s or more gains vibrato after its first 0.26 s: 16 to 20
+  cents deep, 5.1 to 5.5 times a second. A note whose pitch the score already
+  moves gets none.
+
+The reference voice's pitch, which only these lines use, now comes from its
+recording, measured with `pyworld`, instead of from the notes of
+`voice.neomusic`. A curve saved beside the recording as `voice.wav.f0.npy` is
+used first, and the notes are the fallback.
+
+Setting `NEOMUSIC_F0_HUMANIZE=0` turns both off. It exists to compare takes, so
+the reference doesn't list it. Both ways sing from the same seeds.

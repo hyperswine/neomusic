@@ -279,6 +279,7 @@ error in a header names its line.
 | `stretch d` | `stretch 2 [x]` | scale durations (and lags) by `d`; articulation is kept because gates are ratios. |
 | `rev` | `rev [x]` | reverse order, durations and strengths, and play each note's own curves backwards; `rev [rev [x]]` is `x`. |
 | `inv` | `inv [x]` | mirror pitches (including cents) around 0. |
+| words | `"O-ver the hills, ooh_" [x]` | words for a group's notes. They split at spaces and hyphens, each syllable takes the next note, and `_` holds it for one more. Rests take none, and the counts must match. The views print the words; a `sung` sound sings them (§4). |
 
 Precedence: `:` binds tightest; `+ - *` suffixes are read left to right; then
 sequence; then `&`. After a suffix a number is a single atom (`x:(1/k)` for an
@@ -509,11 +510,25 @@ the line before ended if that is less, so a consonant can come just ahead of the
 beat. An envelope on the voice starts with that fade, and so does the line's own
 fade-in if it takes less than 50 ms.
 
-A plain phrase uses score control. A glide, bend or vibrato selects
-melody control. NeoMusic samples the pitch signal at 50 Hz and derives
-the reference pitch from `voice.neomusic` on the same grid. See the
-[English voice setup](../examples/neomusic/voices/english-demo/README.md)
-for the example reference recording.
+A plain phrase uses score control: the singer gets the notes and finds its own
+way between them. A glide, bend or vibrato selects melody control: NeoMusic
+samples the written pitch at 50 Hz, and the singer follows that curve. The curve
+is shaped a little first. A jump between notes is eased over about 0.1 s, the
+first note after a rest starts up to 30 cents low, and a steady note of 0.56 s or
+more gains a light vibrato (up to 20 cents) unless the score already moves its
+pitch. *Why:* written notes are flat and change at once, which no voice does.
+Melody control also needs the reference voice's own pitch. It is measured from
+`voice.wav` with `pyworld`, which SoulX-Singer installs, or taken from
+`voice.neomusic` without it.
+
+Checking a sung score and exporting its views need no singer. Audio needs
+`python3`, the folder's `voice.wav` and
+[SoulX-Singer](https://github.com/Soul-AILab/SoulX-Singer), which you install
+yourself (§7 says where neomusic looks for it). See the
+[English voice setup](../examples/neomusic/voices/english-demo/README.md) for the
+example recording. On a CPU, singing takes several times as long as the line
+lasts, so every sung line is cached. A later render sings a line again only if
+its words, notes or timing, the reference voice, the model or the device changed.
 
 ## 5. Views: MIDI, numeric sheet, staff
 
@@ -550,7 +565,7 @@ Each view has its own restrictions.
 
 ## 6. The Haskell API
 
-The library `neomusic` exposes ten modules; they are the 1.x compatibility
+The library `neomusic` exposes eleven modules; they are the 1.x compatibility
 surface (§8). Modules depend only on those above them in this list.
 
 | Module | What it is for | Main exports |
@@ -561,6 +576,7 @@ surface (§8). Modules depend only on those above them in this list.
 | `NeoMusic.Signal` | how a note varies while it sounds | `Signal` (`Const`, `Points`, `Osc`, `:+:`, `:*:`, `Cents`, `Noise`, `Start`), `SignalWave` (`Sine`, `Square`), `plus`, `times`, `valueAt`, `signalBounds`, `Motion`... |
 | `NeoMusic.Score` | the unitless score and its performance | `Event`, `Phrase`, `Score` (`Line`, `Silence`, `:>>:`, `:\|\|:`, `Tempo`), `Shape`, `Instrument`, `Performance`, `PitchIdentity`, `Choke`, phrase builders (`n`, `chord`, `rest`, `hit`, `hush`), transforms (`transpose`, `invert`, `retro`, `stretch`, `withGate`, `pedal`, `glide`...), the clock (`timeMap`, `performed`, `tempoNodes`...), `ensemble`, `arrange`, `flatten`, `validate`, `render`, `writeAudio*`; re-exports `NeoMusic.Signal` |
 | `NeoMusic.Language` | the `.neomusic` text format | `Document`, `SheetView`, `Staff`, `Assets`, `parseDocument`, `checkDocument`, `loadDocument`, `checkAssets`, `documentAssets`, `parseSounds`, `prettyScore`, `pitchNumber` |
+| `NeoMusic.Voice` | sung lines (1.0.3.0) | `synthesizeTimeline` (`render`, with the `sung` parts sung by the external singer), `hasSungPerformance`, `VoiceRunnerConfig`, `defaultVoiceRunnerConfig`, `scorePhrases`, `VoiceRequest` and `VoiceResponse` |
 | `NeoMusic.Midi` | MIDI view | `midi`, `midiPitch`, `tempoChanges` |
 | `NeoMusic.Numeric` | numeric sheet view | `NumericView` (`showMarks`, `flatBars`), `plain`, `numeric`, `numericPage`, `numericHtml`, `numericLanes`, `Legend`, `legend` |
 | `NeoMusic.Sheet` | LilyPond staff view | `engrave`, `engraveWith`, `StaffOptions` and `Legend` (1.0.2.0), `sheetEvents` |
@@ -578,6 +594,8 @@ surface (§8). Modules depend only on those above them in this list.
 3. `render :: Performance -> Score -> Either String Timeline` validates and
    converts the score. For a loaded document, pass its `performance` and
    `score`. For a score built in Haskell, handle the same boundary as below.
+   With a `sung` part, use `synthesizeTimeline` from `NeoMusic.Voice` instead;
+   the writers refuse a timeline that still has to be sung.
 
 ```haskell
 import qualified NeoMusic.Audio as A
@@ -631,14 +649,22 @@ for read, encoding and output errors. The convenience writers `writeAudio`,
 | extra sample directories | each entry of `NEOMUSIC_SAMPLES` | rendering reads; `fetch`/`clean` use the first entry | yes (yours; `clean` only removes one `fetch` made) |
 | temporary files | the system temp directory (`$TMPDIR`), `neomusic*` names | `play` (the WAV it plays) and `analyze` (float audio for ffmpeg); `render` pipes audio straight to ffmpeg | no: removed when the command ends |
 | stems | `analyze --stems DIR` | `analyze` | yes (yours) |
-| examples and fetch scripts | `$(brew --prefix)/share/neomusic` | `samples fetch` runs `scripts/fetch-samples.py` | no (part of the formula) |
+| sung lines | `~/.cache/neomusic/voice-cache`, or `NEOMUSIC_VOICE_CACHE` | rendering a sung score | **yes**: safe to delete; the next render sings the lines again |
+| SoulX-Singer | `~/.local/share/soulx-singer`, or `NEOMUSIC_SINGER_HOME`: its checkout in `SoulX-Singer/`, with the weights at `pretrained_models/SoulX-Singer/model.pt`, and its Python environment in `venv/` | rendering a sung score reads | yes (yours; neomusic does not install it) |
+| examples and helper scripts | `$(brew --prefix)/share/neomusic` | `samples fetch` runs `scripts/fetch-samples.py`; sung audio runs `scripts/voice-runner.py` | no (part of the formula) |
 
-neomusic has **no config file and no cache** besides the sample directory.
+neomusic has **no config file**, and no caches but the two above. A
+`cabal install` from Hackage leaves the helper scripts out, so `samples fetch`
+and sung audio need Homebrew, a release archive or a checkout.
 
 | Environment variable | Meaning |
 |---|---|
 | `NEOMUSIC_SAMPLES` | `:`-separated sample directories, replacing the default; `fetch` and `clean` use the first entry |
-| `XDG_DATA_HOME` | moves the default sample directory to `$XDG_DATA_HOME/neomusic/samples` |
+| `NEOMUSIC_SINGER_HOME` | where SoulX-Singer is, instead of the default |
+| `NEOMUSIC_SINGER_DEVICE` | the PyTorch device that sings; the default is `cpu` |
+| `NEOMUSIC_VOICE_CACHE` | where sung lines are cached, instead of the default |
+| `XDG_DATA_HOME` | moves the default sample directory to `$XDG_DATA_HOME/neomusic/samples`, and SoulX-Singer's to `$XDG_DATA_HOME/soulx-singer` |
+| `XDG_CACHE_HOME` | moves the default cache of sung lines to `$XDG_CACHE_HOME/neomusic/voice-cache` |
 | `TMPDIR` | where temporary files go (via the system temp directory) |
 
 | External tool | Needed for | If missing |
@@ -646,7 +672,8 @@ neomusic has **no config file and no cache** besides the sample directory.
 | `ffmpeg` (a formula dependency) | `.flac .mp3 .ogg .opus .m4a` output; LUFS in `analyze`; decoding during `samples fetch` (acoustic, rock) | render fails with exit 1; analyze skips LUFS and says so |
 | `lilypond` | `export staff --pdf` | the `.ly` is written, then exit 1 naming it (`brew install lilypond`) |
 | `afplay` (macOS) / `ffplay` or `aplay` | `play` | exit 1 naming them; use `render` |
-| `python3` | `samples fetch` only | exit 1 naming it |
+| `python3` | `samples fetch` and sung audio | exit 1 naming it |
+| SoulX-Singer | sung audio | exit 1 naming the missing files |
 | `bsdtar` or `7z` | `samples fetch --only rock` (the guitar's .7z) | that library fails |
 
 The sample libraries keep their own licences (VSCO 2 CE and the drums,
@@ -660,6 +687,6 @@ The freeze is defined in [the 1.0 release criteria](2026-12-14-V1-RELEASE-CRITER
 In short: a score that checks under 1.0 checks under every 1.x with the same
 notes, timing, strengths and instrument choices; the renderer may improve how
 it sounds, and release notes say so. The commands, options and exit codes in
-§2 and the exports of the ten modules in §6 are only added to in 1.x. Breaking
+§2 and the exports of the modules in §6 are only added to in 1.x. Breaking
 changes wait for 2.0. Every change after 1.0 starts as a GitHub issue (see
 [CONTRIBUTING](../CONTRIBUTING.md)).
