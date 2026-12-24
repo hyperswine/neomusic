@@ -8,6 +8,7 @@ module NeoMusic.Samples
   ( SamplesCommand (..), FetchOpts (..), defaultFetchOpts, libraries
   , defaultSamplesDir, samplesSearchPath, samplesTarget, resolveTarget, splitSearchPath
   , markerName, CleanResult (..), cleanDir, fetcherCandidates, runSamples
+  , cleanMarkedDir, cleanFolder, findScript  -- shared with "NeoMusic.Singer"
   ) where
 
 import Control.Exception (IOException, try)
@@ -97,10 +98,14 @@ data CleanResult
 -- | Remove a sample directory @fetch@ made (or an empty one). Symbolic links
 -- inside are removed, never followed.
 cleanDir :: FilePath -> IO CleanResult
-cleanDir dir = do
+cleanDir = cleanMarkedDir markerName
+
+-- | 'cleanDir' for a directory marked with another file name.
+cleanMarkedDir :: FilePath -> FilePath -> IO CleanResult
+cleanMarkedDir marker dir = do
   exists <- doesDirectoryExist dir
   if not exists then pure NothingThere else do
-    marked <- doesFileExist (dir </> markerName)
+    marked <- doesFileExist (dir </> marker)
     entries <- listDirectory dir
     if not marked && not (null entries) then pure NotOurs else do
       size <- treeSize dir
@@ -123,18 +128,22 @@ treeSize dir = do
 -- layout (@bin/../share/neomusic@), an unpacked release archive (the script
 -- beside the binary), and a source checkout.
 fetcherCandidates :: FilePath -> FilePath -> Bool -> [FilePath]
-fetcherCandidates exeDir cwd inCheckout =
+fetcherCandidates = scriptCandidates "fetch-samples.py"
+
+scriptCandidates :: FilePath -> FilePath -> FilePath -> Bool -> [FilePath]
+scriptCandidates name exeDir cwd inCheckout =
   [ takeDirectory exeDir </> "share" </> "neomusic" </> script
   , exeDir </> script ] ++ [cwd </> script | inCheckout]
-  where script = "scripts" </> "fetch-samples.py"
+  where script = "scripts" </> name
 
-findFetcher :: IO (Maybe FilePath)
-findFetcher = do
+-- | A script neomusic ships, by its name in scripts/.
+findScript :: FilePath -> IO (Maybe FilePath)
+findScript name = do
   -- canonicalizePath resolves Homebrew's bin/ symlink to the Cellar, where
   -- share/neomusic sits beside bin/ in the same keg.
   exeDir <- takeDirectory <$> (getExecutablePath >>= canonicalizePath)
   inCheckout <- doesFileExist "neomusic.cabal"
-  found <- filterM doesFileExist (fetcherCandidates exeDir "." inCheckout)
+  found <- filterM doesFileExist (scriptCandidates name exeDir "." inCheckout)
   pure (case found of (f : _) -> Just f; [] -> Nothing)
 
 -- | Run a samples command. Failures exit 1 through 'die'.
@@ -154,7 +163,7 @@ runSamples command = case command of
 fetch :: FetchOpts -> IO ()
 fetch opts = do
   target <- samplesTarget
-  script <- findFetcher >>= maybe (die ("samples fetch: scripts/fetch-samples.py was not found beside the neomusic "
+  script <- findScript "fetch-samples.py" >>= maybe (die ("samples fetch: scripts/fetch-samples.py was not found beside the neomusic "
     ++ "binary (share/neomusic/scripts in a Homebrew install). Reinstall neomusic, or run it from a neomusic checkout.")) pure
   python <- findExecutable "python3" >>= maybe (die ("samples fetch needs python3 on PATH (the downloads are checked and "
     ++ "unpacked by " ++ script ++ "); the acoustic and rock libraries also need ffmpeg, and rock needs bsdtar or 7z.")) pure
@@ -183,32 +192,38 @@ fetch opts = do
 clean :: Bool -> IO ()
 clean yes = do
   target <- samplesTarget
+  removed <- cleanFolder "samples" markerName target yes
+  -- Also remove the now-empty neomusic data directory the default lives in,
+  -- so an uninstall followed by clean leaves nothing behind.
+  def <- defaultSamplesDir
+  when (removed && target == def) $ do
+    let parent = takeDirectory def
+    left <- try (listDirectory parent) :: IO (Either IOException [FilePath])
+    case left of
+      Right [] -> removeDirectory parent
+      _ -> pure ()
+
+-- | @neomusic NAME clean@: remove the directory @NAME fetch@ made, asking first
+-- unless told not to. 'True' if it was removed.
+cleanFolder :: String -> FilePath -> FilePath -> Bool -> IO Bool
+cleanFolder name marker target yes = do
   exists <- doesDirectoryExist target
-  marked <- doesFileExist (target </> markerName)
+  marked <- doesFileExist (target </> marker)
   when (exists && marked && not yes) $ do
     tty <- hIsTerminalDevice stdin
-    unless tty $ die ("samples clean: run with --yes to remove " ++ target ++ " without asking")
+    unless tty $ die (name ++ " clean: run with --yes to remove " ++ target ++ " without asking")
     size <- treeSize target
     printf "Remove %s and everything in it (%s)? [y/N] " target (human size)
     hFlush stdout
     answer <- getLine
-    unless (map toLower answer `elem` ["y", "yes"]) $ die "samples clean: nothing removed"
-  result <- cleanDir target
+    unless (map toLower answer `elem` ["y", "yes"]) $ die (name ++ " clean: nothing removed")
+  result <- cleanMarkedDir marker target
   case result of
-    NothingThere -> putStrLn ("No sample directory at " ++ target ++ "; nothing to remove.")
-    NotOurs -> die ("samples clean: " ++ target ++ " was not made by 'neomusic samples fetch' (it has no "
-      ++ markerName ++ " file), so it is left alone; remove it yourself if you mean to.")
-    Removed size -> do
-      putStrLn ("Removed " ++ target ++ " (" ++ human size ++ ").")
-      -- Also remove the now-empty neomusic data directory the default lives in,
-      -- so an uninstall followed by clean leaves nothing behind.
-      def <- defaultSamplesDir
-      when (target == def) $ do
-        let parent = takeDirectory def
-        left <- try (listDirectory parent) :: IO (Either IOException [FilePath])
-        case left of
-          Right [] -> removeDirectory parent
-          _ -> pure ()
+    NothingThere -> False <$ putStrLn ("No " ++ what ++ " directory at " ++ target ++ "; nothing to remove.")
+    NotOurs -> die (name ++ " clean: " ++ target ++ " was not made by 'neomusic " ++ name ++ " fetch' (it has no "
+      ++ marker ++ " file), so it is left alone; remove it yourself if you mean to.")
+    Removed size -> True <$ putStrLn ("Removed " ++ target ++ " (" ++ human size ++ ").")
+  where what = if name == "samples" then "sample" else name
 
 human :: Integer -> String
 human n

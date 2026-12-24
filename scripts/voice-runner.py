@@ -17,12 +17,16 @@ import struct
 import sys
 import tempfile
 import wave
-from contextlib import redirect_stdout
+from contextlib import contextmanager, redirect_stdout
 from pathlib import Path
 
 ENGINE_VERSION = "soulx-singer-v2"
 SAMPLE_RATE = 24000
 FRAME_RATE = 50.0  # 24000 Hz / 480-sample hop
+INSTALL_HINT = "To install it, run: neomusic singer fetch"
+# Seeds and cache keys name this device whichever one sings. The starting noise is drawn on
+# the CPU, so every device sings the same take and a cached line is good on all of them.
+KEY_DEVICE = "cpu"
 
 # Fillers checked before CMUdict / g2p_en (g2p_en reads "mmm" as "mem").
 FILLERS = {
@@ -499,9 +503,10 @@ def validate_soulx_install(paths: dict) -> None:
     missing = [str(paths[k]) for k in ("repo", "model", "config", "phoneset") if not paths[k].exists()]
     if missing:
         raise SystemExit(
-            "SoulX-Singer is not installed or weights are missing:\n  "
+            "the singer (SoulX-Singer) is not installed, or not completely. Missing:\n  "
             + "\n  ".join(missing)
-            + "\nSet NEOMUSIC_SINGER_HOME or pass --soulx-dir to point at your SoulX-Singer directory."
+            + "\n" + INSTALL_HINT
+            + "\nIf it is somewhere else, set NEOMUSIC_SINGER_HOME to its folder."
         )
 
 
@@ -517,7 +522,58 @@ def maybe_reexec_venv(venv_python: Path) -> None:
     raise SystemExit(
         f"SoulX-Singer Python dependencies (torch, g2p_en) are not available in {sys.executable}"
         + (f" and venv was not found at {venv_python}" if not venv_python.exists() else "")
+        + "\n" + INSTALL_HINT
     )
+
+
+def apple_gpu_can_sing(torch) -> bool:
+    """Whether the Apple GPU can run the whole model.
+
+    Its vocoder multiplies complex numbers and inverts a Fourier transform, which
+    PyTorch 2.2 reports a GPU for but can't do there. So try exactly that.
+    """
+    try:
+        if not torch.backends.mps.is_available():
+            return False
+        ones = torch.ones(4, 9, device="mps")
+        wave = torch.polar(ones, ones)
+        return bool(torch.isfinite(torch.fft.irfft(wave * wave, 16, norm="backward")).all())
+    except (AttributeError, NotImplementedError, RuntimeError, TypeError):
+        return False
+
+
+def choose_device(device: str, torch) -> str:
+    if device != "auto":
+        return device
+    return "mps" if apple_gpu_can_sing(torch) else "cpu"
+
+
+@contextmanager
+def noise_from_cpu(torch):
+    """Draw the model's starting noise on the CPU, whose generator the seed fixes."""
+    device_randn = torch.randn
+
+    def cpu_randn(*size, device=None, **kwargs):
+        noise = device_randn(*size, device="cpu", **kwargs)
+        return noise if device is None else noise.to(device)
+
+    torch.randn = cpu_randn
+    try:
+        yield
+    finally:
+        torch.randn = device_randn
+
+
+@contextmanager
+def weights_read_from_disk(torch):
+    """Let the loader read the 2.8 GB of weights as it copies them into the model, instead
+    of holding all of them a second time, which a machine with 6 GB of memory can't."""
+    load = torch.load
+    torch.load = lambda *args, **kwargs: load(*args, **{"mmap": True, **kwargs})
+    try:
+        yield
+    finally:
+        torch.load = load
 
 
 def synthesize_soulx_batch(
@@ -541,19 +597,33 @@ def synthesize_soulx_batch(
     import numpy as np
     import soundfile as sf
     import torch
+    import torchaudio
     from g2p_en import G2p
     from cli.inference import build_model
-    from soulxsinger.utils.data_processor import DataProcessor
+    from soulxsinger.utils import data_processor as soulx_data
     from soulxsinger.utils.file_utils import load_config
 
+    def load_wav(path, rate):
+        # torchaudio.load needs the FFmpeg libraries since 2.9; soundfile reads the same samples.
+        sound, had = sf.read(path, dtype="float32", always_2d=True)
+        wave_data = torch.from_numpy(sound.T.copy())
+        if had != rate:
+            wave_data = torchaudio.functional.resample(wave_data, had, rate)
+        return wave_data.mean(dim=0, keepdim=True)
+
+    soulx_data.load_wav = load_wav
+    device = choose_device(device, torch)
+    print(f"singing {len(misses)} line(s) on {'the Apple GPU' if device == 'mps' else device}")
+
     config = load_config(str(paths["config"]))
-    model = build_model(
-        model_path=str(paths["model"]),
-        config=config,
-        device=device,
-        use_fp16=False,
-    )
-    data_processor = DataProcessor(
+    with weights_read_from_disk(torch):
+        model = build_model(
+            model_path=str(paths["model"]),
+            config=config,
+            device=device,
+            use_fp16=False,
+        )
+    data_processor = soulx_data.DataProcessor(
         hop_size=config.audio.hop_size,
         sample_rate=config.audio.sample_rate,
         phoneset_path=str(paths["phoneset"]),
@@ -584,7 +654,7 @@ def synthesize_soulx_batch(
                 if data["f0"] is None or not (data["f0"] > 0).any().item():
                     raise ValueError(f"melody control requires voiced {role} F0 frames")
 
-        with torch.no_grad():
+        with torch.no_grad(), noise_from_cpu(torch):
             generated_audio = model.infer(
                 infer_data,
                 auto_shift=False,
@@ -621,7 +691,7 @@ def run_request(
     if request.get("version") != 1:
         raise SystemExit(f"unsupported voice request version: {request.get('version')}")
     engine = request.get("engine", "soulx-singer")
-    device = device_override or request.get("device") or os.environ.get("NEOMUSIC_SINGER_DEVICE") or "cpu"
+    device = device_override or request.get("device") or os.environ.get("NEOMUSIC_SINGER_DEVICE") or "auto"
     if humanize_f0 is None:
         env_h = os.environ.get("NEOMUSIC_F0_HUMANIZE")
         if env_h is not None:
@@ -662,7 +732,7 @@ def run_request(
     misses = []
     for idx, phrase in enumerate(phrases):
         pid = phrase.get("id", f"phrase-{idx}")
-        key_parts = (ENGINE_VERSION, weights_fp, voice_wav_hash, voice_prompt, phrase, device)
+        key_parts = (ENGINE_VERSION, weights_fp, voice_wav_hash, voice_prompt, phrase, KEY_DEVICE)
         h = phrase_cache_key(*key_parts)
         seed = seed_from_hash(h)
         if phrase.get("control") == "melody":
@@ -716,7 +786,7 @@ def main(argv=None) -> int:
     parser.add_argument("--request", required=True, help="Path to JSON request file, or '-' for stdin.")
     parser.add_argument("--cache-dir", default=None, help="Directory for cached phrase WAVs.")
     parser.add_argument("--soulx-dir", default=None, help="SoulX-Singer installation directory.")
-    parser.add_argument("--device", default=None, help="Device override (default: cpu).")
+    parser.add_argument("--device", default=None, help="auto (the Apple GPU if it can sing, else the CPU; the default), cpu, mps or cuda.")
     parser.add_argument("--backend", choices=("soulx", "mock"), default="soulx", help="Synthesis backend.")
     hgroup = parser.add_mutually_exclusive_group()
     hgroup.add_argument("--humanize-f0", dest="humanize_f0", action="store_true", default=None, help="Smooth melody F0 cliffs and add subtle onset scoop/vibrato (default).")

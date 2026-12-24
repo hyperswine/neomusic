@@ -109,6 +109,7 @@ git fetch --tags origin
 cabal build all
 cabal test
 sh scripts/test-samples-cli.sh "$(cabal list-bin exe:neomusic)"
+sh scripts/test-singer-cli.sh "$(cabal list-bin exe:neomusic)"
 scripts/release check
 ```
 

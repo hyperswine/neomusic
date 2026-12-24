@@ -5,8 +5,8 @@
 --   neomusic check examples/neomusic/harbour-lights.neomusic
 --   neomusic export staff examples/neomusic/harbour-lights.neomusic -o harbour-lights.ly
 --
--- To render audio, populate examples/neomusic/voices/english-demo/voice.wav
--- (see examples/neomusic/voices/english-demo/README.md) and run:
+-- To render audio, install the singer and its demo voice once, then render:
+--   neomusic singer fetch
 --   neomusic render examples/neomusic/harbour-lights.neomusic -o harbour-lights.wav
 
 tempo 84

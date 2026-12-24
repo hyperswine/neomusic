@@ -11,6 +11,7 @@ module NeoMusic.Cli
   , AudioOpts (..), defaultAudioOpts, AnalyzeOpts (..), defaultAnalyzeOpts
   , SheetOpts (..), defaultSheetOpts, StaffOpts (..), defaultStaffOpts
   , SamplesCommand (..), FetchOpts (..), defaultFetchOpts
+  , SingerCommand (..), SingerFetchOpts (..), defaultSingerFetchOpts
   , parseArgs, usage, commandHelp, versionText, commands
   , playerCandidates, pickPlayer
   ) where
@@ -19,6 +20,7 @@ import Data.List (intercalate, isPrefixOf)
 import Data.Version (showVersion)
 import NeoMusic.Audio (audioExtensions)
 import NeoMusic.Samples (FetchOpts (..), SamplesCommand (..), defaultFetchOpts, libraries)
+import NeoMusic.Singer (SingerCommand (..), SingerFetchOpts (..), defaultSingerFetchOpts)
 import qualified Paths_neomusic as Paths
 import System.FilePath (takeExtension)
 import Text.Read (readMaybe)
@@ -46,6 +48,7 @@ data Command
     -- ^ LilyPond source, optionally typeset to PDF
   | Analyze FilePath AnalyzeOpts
   | Samples SamplesCommand
+  | Singer SingerCommand
   deriving (Eq, Show)
 
 -- | Options for @render@ and @play@.
@@ -102,6 +105,7 @@ commands =
   , ("export", "write a score as MIDI, a numeric sheet or a LilyPond staff")
   , ("analyze", "measure the render: peaks, gain, each part's level, LUFS")
   , ("samples", "fetch, locate or remove the recorded sample libraries")
+  , ("singer", "fetch, locate or remove the singer for sung voices")
   ]
 
 usage :: String
@@ -123,6 +127,7 @@ usage = unlines $
   , "  analyze FILE [--bars A-B | --sections N] [--stems DIR]"
   , "                                              peaks, master gain, part levels, LUFS"
   , "  samples fetch|path|clean                    the recorded sample libraries (about 5 GB)"
+  , "  singer fetch|path|clean                     the singer for sung voices (about 3 GB)"
   , ""
   , "options:"
   , "  -h, --help       show help"
@@ -219,6 +224,26 @@ commandHelp name = fmap (unlines . (++ conventions)) $ case name of
     , "          --only LIB       just these: " ++ intercalate ", " libraries
     , "          --archive-dir D  keep the downloaded archives in D instead"
     , "          --offline        use archives already downloaded; never touch the network"
+    , "clean   remove that directory and its downloads. It only removes a directory that"
+    , "        fetch made; it asks first unless --yes (-y) is given."
+    ]
+  "singer" -> Just
+    [ "usage: neomusic singer path"
+    , "       neomusic singer fetch [--archive-dir DIR] [--offline]"
+    , "       neomusic singer clean [--yes]"
+    , ""
+    , "Rendering a score with a sung voice needs a singer (SoulX-Singer) that is not installed"
+    , "with neomusic: about 3 GB to download, 4 GB on disk. It lives in one directory:"
+    , "NEOMUSIC_SINGER_HOME if it is set, else $XDG_DATA_HOME/soulx-singer, else"
+    , "~/.local/share/soulx-singer (the same on macOS and Linux). check, export midi, export"
+    , "sheet and export staff work without it."
+    , ""
+    , "path    print that directory"
+    , "fetch   install the singer, its own Python and the English demo voice there, checking"
+    , "        every file (resumable; safe to run again; needs only python3). Apple Silicon"
+    , "        Macs, and Linux on x86_64 and arm64."
+    , "          --archive-dir D  keep the downloaded files in D instead of DIR/downloads"
+    , "          --offline        use files already downloaded; never touch the network"
     , "clean   remove that directory and its downloads. It only removes a directory that"
     , "        fetch made; it asks first unless --yes (-y) is given."
     ]
@@ -326,6 +351,22 @@ parseArgs args = case args of
       none "samples clean" extra
       Right (Run (Samples (SamplesClean (has "--yes" flags))))
     _ -> Left ("samples: unknown action " ++ show action ++ "; use fetch, path or clean")
+  ["singer"] -> Left "singer needs an action: neomusic singer fetch|path|clean (see neomusic singer --help)"
+  "singer" : action : rest -> case action of
+    "path" -> do
+      (_, extra) <- options "singer path" [] rest
+      none "singer path" extra
+      Right (Run (Singer SingerPath))
+    "fetch" -> do
+      (flags, extra) <- options "singer fetch" [Opt ["--archive-dir"] True, Opt ["--offline"] False] rest
+      none "singer fetch" extra
+      Right (Run (Singer (SingerFetch defaultSingerFetchOpts
+        { singerArchiveDir = value "--archive-dir" flags, singerOffline = has "--offline" flags })))
+    "clean" -> do
+      (flags, extra) <- options "singer clean" [Opt ["--yes", "-y"] False] rest
+      none "singer clean" extra
+      Right (Run (Singer (SingerClean (has "--yes" flags))))
+    _ -> Left ("singer: unknown action " ++ show action ++ "; use fetch, path or clean")
   name : _
     | "-" `isPrefixOf` name -> Left ("unknown option " ++ name ++ "\n\n" ++ usage)
     | otherwise -> Left ("unknown command " ++ show name ++ "; commands are " ++ intercalate ", " (map fst commands) ++ "\n\n" ++ usage)

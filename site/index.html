@@ -42,13 +42,16 @@ left:  la lb lc lc la lb</code></pre>
 <pre><code>brew install hyperswine/tap/neomusic
 neomusic --version</code></pre>
 <p>Homebrew installs <code>ffmpeg</code> with it, which every format except WAV uses. Other tools are optional:
-<code>lilypond</code> for <code>export staff --pdf</code>, <code>python3</code> for <code>samples fetch</code> and sung audio.
+<code>lilypond</code> for <code>export staff --pdf</code>, <code>python3</code> for <code>samples fetch</code> and <code>singer fetch</code>.
 Archives with checksums are also on the <a href="https://github.com/hyperswine/neomusic/releases">releases page</a>, and
 <code>cabal install exe:neomusic</code> builds from source with GHC 9.8.</p>
 <p>Recorded instruments (piano, strings, guitars, bass, drums) come separately, about 5 GB in all, so fetch only what you use:</p>
 <pre><code>neomusic samples fetch --only bass    # into ~/.local/share/neomusic/samples
 neomusic samples path                 # where they are
 neomusic samples clean                # remove them (brew uninstall leaves them)</code></pre>
+<p>Scores with sung words need a singer, about 3 GB, also installed separately:</p>
+<pre><code>neomusic singer fetch                 # into ~/.local/share/soulx-singer
+neomusic singer clean                 # remove it</code></pre>
 <p>Every file and directory neomusic touches is listed in <a href="reference.html">the reference</a>.</p>
 </section>
 
@@ -77,6 +80,6 @@ instrument singer = alto staff treble
 
 singer: "O-ver the hills, ooh_" [4 7 9 11 12:2 9:2]</code></pre>
 <p>Checking the score, MIDI, numeric sheets and staves work right away, words included. Audio needs
-<a href="https://github.com/Soul-AILab/SoulX-Singer">SoulX-Singer</a>, a singing model you install yourself,
-and a short recording of the voice. See <a href="reference.html#sung-voices">sung voices</a> in the reference.</p>
+<a href="https://github.com/Soul-AILab/SoulX-Singer">SoulX-Singer</a>, a singing model that <code>neomusic singer fetch</code>
+installs with a demo voice. See <a href="reference.html#sung-voices">sung voices</a> in the reference.</p>
 </section>

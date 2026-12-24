@@ -18,10 +18,11 @@ import Data.Ratio ((%), numerator, denominator)
 import qualified NeoMusic.Audio as A
 import qualified NeoMusic.Pitch as P
 import NeoMusic.Prelude (preludeSource)
-import NeoMusic.Recording (Recording (..), SampleSet (..), findDirectory, findFile, missingRecording, readRecording, readSampleSet)
+import NeoMusic.Recording (Recording (..), SampleSet (..), findFile, missingRecording, readRecording, readSampleSet)
 import System.Directory (doesFileExist)
 import System.FilePath (takeDirectory, (</>))
 import NeoMusic.Score
+import NeoMusic.VoiceFolder (findVoiceFolder, voiceHint)
 import Numeric (showFFloat)
 import Text.Parsec hiding (Line, label, token)
 import Text.Parsec.String (Parser)
@@ -374,17 +375,17 @@ loadAssets resolveVoice dirs path input = case (documentAssets input, documentVo
 
 loadVoiceDir :: VoiceLoader
 loadVoiceDir dirs docPath voicePath = do
-  found <- findDirectory (takeDirectory docPath) dirs voicePath
+  found <- findVoiceFolder (takeDirectory docPath) dirs voicePath
   case found of
     Nothing -> pure (Left ("voice folder not found: " ++ voicePath
-      ++ " (searched next to the document and in the sample directories: NEOMUSIC_SAMPLES, or else"
-      ++ " the directory 'neomusic samples path' prints)"))
+      ++ " (searched next to the document, in the sample directories: NEOMUSIC_SAMPLES, or else"
+      ++ " the directory 'neomusic samples path' prints, and in the one 'neomusic singer path' prints)" ++ voiceHint voicePath))
     Just dir -> do
       let wavPath = dir </> "voice.wav"
           scorePath = dir </> "voice.neomusic"
       hasWav <- doesFileExist wavPath
       hasScore <- doesFileExist scorePath
-      if not hasWav then pure (Left (dir ++ ": missing voice.wav"))
+      if not hasWav then pure (Left (dir ++ ": missing voice.wav" ++ voiceHint voicePath))
       else if not hasScore then pure (Left (dir ++ ": missing voice.neomusic"))
       else do
         wav <- readRecording wavPath

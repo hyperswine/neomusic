@@ -8,6 +8,7 @@ import unittest
 import wave
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("voice_runner", Path(__file__).with_name("voice-runner.py"))
@@ -51,6 +52,71 @@ class VoiceRunnerTests(unittest.TestCase):
         self.voice_wav = self.tmp / "voice.wav"
         vr.write_wav_atomic(self.voice_wav, b"\x00\x00" * 1200)
         self.prompt = sample_phrase("prompt", "ahh", 64)
+
+    def test_a_line_sung_on_one_device_is_good_on_every_other(self):
+        req = {
+            "version": 1,
+            "device": "cpu",
+            "voice": {"wav": str(self.voice_wav), "prompt": self.prompt},
+            "phrases": [sample_phrase()],
+        }
+        first = vr.run_request(req, self.cache_dir, self.tmp, "mock")["phrases"][0]
+        for device in ("auto", "mps"):
+            again = vr.run_request({**req, "device": device}, self.cache_dir, self.tmp, "mock")["phrases"][0]
+            self.assertEqual((again["hash"], again["seed"], again["cached"]), (first["hash"], first["seed"], True))
+        # Seeds and keys named the CPU before there was a choice; lines sung then stay good.
+        self.assertEqual(vr.KEY_DEVICE, "cpu")
+
+    def fake_torch(self, available, irfft=None):
+        def missing(*args, **kwargs):
+            raise NotImplementedError("aten::_fft_c2r is not implemented for MPS")
+
+        class Tensor(float):
+            def all(self):
+                return True
+
+        return SimpleNamespace(
+            backends=SimpleNamespace(mps=SimpleNamespace(is_available=lambda: available)),
+            ones=lambda *size, device: Tensor(1), polar=lambda a, b: Tensor(1), isfinite=lambda x: Tensor(1),
+            fft=SimpleNamespace(irfft=irfft or missing),
+        )
+
+    def test_auto_takes_the_gpu_only_if_it_can_run_the_vocoder(self):
+        self.assertEqual(vr.choose_device("auto", self.fake_torch(True, lambda *a, **k: 1.0)), "mps")
+        self.assertEqual(vr.choose_device("auto", self.fake_torch(True)), "cpu")  # PyTorch 2.2
+        self.assertEqual(vr.choose_device("auto", self.fake_torch(False)), "cpu")
+        self.assertEqual(vr.choose_device("cpu", self.fake_torch(True, lambda *a, **k: 1.0)), "cpu")
+
+    def test_noise_is_drawn_on_the_cpu_and_moved(self):
+        calls = []
+
+        class Noise:
+            def to(self, device):
+                calls.append(("to", device))
+                return self
+
+        def randn(*size, device=None, **kwargs):
+            calls.append((size, device, kwargs))
+            return Noise()
+
+        torch = SimpleNamespace(randn=randn)
+        with vr.noise_from_cpu(torch):
+            torch.randn(2, 3, dtype="f32", device="mps")
+            torch.randn((4,))
+        self.assertEqual(calls, [((2, 3), "cpu", {"dtype": "f32"}), ("to", "mps"), (((4,),), "cpu", {})])
+        self.assertIs(torch.randn, randn)
+
+    def test_weights_are_read_from_disk_while_loading(self):
+        load = lambda path, **kwargs: (path, kwargs)
+        torch = SimpleNamespace(load=load)
+        with vr.weights_read_from_disk(torch):
+            self.assertEqual(torch.load("model.pt", map_location="cpu"), ("model.pt", {"mmap": True, "map_location": "cpu"}))
+        self.assertIs(torch.load, load)
+
+    def test_a_missing_singer_names_the_command(self):
+        with self.assertRaises(SystemExit) as stopped:
+            vr.validate_soulx_install(vr.soulx_paths(self.tmp))
+        self.assertIn("run: neomusic singer fetch", str(stopped.exception))
 
     def test_model_progress_keeps_stdout_valid_json(self):
         def noisy_loader(*args, **kwargs):

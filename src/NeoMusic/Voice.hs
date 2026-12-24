@@ -22,9 +22,10 @@ import qualified NeoMusic.Audio as A
 import NeoMusic.Language (Document (..), parseDocument)
 import NeoMusic.Recording (Recording (..), Region (..), SampleSet (..), readRecording)
 import NeoMusic.Score
+import NeoMusic.VoiceFolder (singerHome, voiceHint)
 import Numeric (showFFloat, showHex)
 import System.Directory
-  ( XdgDirectory (XdgCache, XdgData), canonicalizePath, doesFileExist, findExecutable
+  ( XdgDirectory (XdgCache), canonicalizePath, doesFileExist, findExecutable
   , getXdgDirectory )
 import System.Environment (getExecutablePath, lookupEnv)
 import System.Exit (ExitCode (..))
@@ -270,12 +271,10 @@ defaultVoiceCacheDir = do
     Just p | not (null p) -> pure p
     _ -> getXdgDirectory XdgCache ("neomusic" </> "voice-cache")
 
+-- | The singer's folder, which @neomusic singer fetch@ fills: @NEOMUSIC_SINGER_HOME@,
+-- else @soulx-singer@ in the XDG data directory.
 defaultSoulXDir :: IO FilePath
-defaultSoulXDir = do
-  env <- lookupEnv "NEOMUSIC_SINGER_HOME"
-  case env of
-    Just p | not (null p) -> pure p
-    _ -> getXdgDirectory XdgData "soulx-singer"
+defaultSoulXDir = singerHome
 
 -- | Where scripts/voice-runner.py may live: Homebrew share, beside the binary,
 -- or inside a source checkout.
@@ -307,7 +306,7 @@ defaultVoiceRunnerConfig = do
     , vrcSoulXDir = soulxDir
     , vrcCacheDir = cacheDir
     , vrcBackend = SoulXBackend
-    , vrcDevice = maybe "cpu" (\d -> if null d then "cpu" else d) deviceEnv
+    , vrcDevice = maybe "auto" (\d -> if null d then "auto" else d) deviceEnv  -- the Apple GPU if it can sing, else the CPU
     }
 
 -- | Run the external singing runner with a 'VoiceRequest' and parse its JSON response.
@@ -315,7 +314,7 @@ runVoiceRunner :: VoiceRunnerConfig -> VoiceRequest -> IO (Either String VoiceRe
 runVoiceRunner cfg req = do
   case (vrcScript cfg, vrcPython cfg) of
     (Nothing, _) ->
-      pure (Left "voice runner scripts/voice-runner.py was not found beside the neomusic binary or checkout")
+      pure (Left "voice runner scripts/voice-runner.py was not found beside the neomusic binary; an install from Hackage leaves it out, so sung audio needs Homebrew, a release archive or a checkout")
     (_, Nothing) ->
       pure (Left "python3 was not found on PATH (needed by scripts/voice-runner.py)")
     (Just script, Just python) ->
@@ -351,7 +350,7 @@ loadVoiceRef dir = do
       scorePath = dir </> "voice.neomusic"
   hasWav <- doesFileExist wavPath
   hasScore <- doesFileExist scorePath
-  if not hasWav then pure (Left (dir ++ ": missing voice.wav"))
+  if not hasWav then pure (Left (dir ++ ": missing voice.wav" ++ voiceHint dir))
   else if not hasScore then pure (Left (dir ++ ": missing voice.neomusic"))
   else do
     raw <- E.try (readFile scorePath >>= \t -> length t `seq` pure t) :: IO (Either E.IOException String)

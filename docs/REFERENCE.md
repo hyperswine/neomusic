@@ -43,6 +43,7 @@ neomusic export sheet FILE [-o OUT.txt|OUT.html] [--marks] [--flat]
 neomusic export staff FILE -o OUT.ly [--pdf] [--no-numbers] [--dynamics] [--legend NAME=KIND,...]
 neomusic analyze FILE [--bars A-B | --sections N] [--stems DIR]
 neomusic samples path | fetch [...] | clean [--yes]
+neomusic singer path | fetch [...] | clean [--yes]
 neomusic --help | -h        neomusic --version | -V        neomusic COMMAND --help
 ```
 
@@ -60,7 +61,7 @@ needed tool (ffmpeg, lilypond, a player, python3) is missing; `2` usage error:
 unknown command or option, missing or malformed value. *Why:* a script can
 tell "I called it wrong" from "the score is wrong". Errors go to standard
 error; normal output (`check`'s summary, `export sheet` without `-o`,
-`analyze`'s report, `samples path`) goes to standard output.
+`analyze`'s report, `samples path`, `singer path`) goes to standard output.
 
 ### check
 
@@ -210,6 +211,42 @@ The fetchers stay in Python because they unpack tar.gz, zip and 7z archives,
 decode FLAC through ffmpeg and rebuild a room impulse whose bytes are pinned
 by SHA-256; porting that would add network and archive dependencies to every
 install for a command most people run once.
+
+### singer
+
+Rendering a [sung voice](#sung-voices) needs a singer that is not installed
+with neomusic: SoulX-Singer, a separate model (Apache 2.0), with its own
+Python and PyTorch. It is about 3.1 GB to download on a Mac (3.2 to 3.3 GB on
+Linux) and about 4 GB on disk. It lives in one directory:
+
+1. `NEOMUSIC_SINGER_HOME`, if set;
+2. else `$XDG_DATA_HOME/soulx-singer`, if `XDG_DATA_HOME` is set;
+3. else `~/.local/share/soulx-singer`, on macOS as on Linux.
+
+- `singer path` prints that directory.
+- `singer fetch [--archive-dir D] [--offline]` installs the singer and the
+  English demo voice there. It prints what it will download and stops first if
+  the disk is too full. It checks every file against
+  `scripts/singer.lock.json`, continues an interrupted download, and is safe
+  to run again: it repairs what is missing or damaged and leaves the rest.
+  Downloads are kept in `DIR/downloads` (or `D`); `--offline` uses only files
+  already there. It runs the installed `scripts/fetch-singer.py` and needs only
+  `python3` (3.9 or later).
+- `singer clean [--yes]` removes that directory and its downloads, with the
+  rules of `samples clean`. It removes only a directory `fetch` made, which it
+  marks with a `.neomusic-singer` file, or an empty one. Voices of your own
+  that you put in there go too.
+
+It runs on Apple Silicon Macs (macOS 14 or later), and on Linux with glibc 2.28
+or later, on x86_64 and arm64. On Linux it sings on the CPU.
+
+`fetch` refuses a non-empty directory it did not make. A singer set up by hand
+before 1.0.4.0 is one: it goes on working, or you can move it away and reuse its
+weights with
+`singer fetch --archive-dir MOVED/SoulX-Singer/pretrained_models/SoulX-Singer`.
+
+*Why apart from `samples`:* a score with recorded instruments rarely needs a
+singer, and the reverse ([singer setup](2026-12-23-SINGER-SETUP.md)).
 
 ### help and version
 
@@ -521,14 +558,23 @@ Melody control also needs the reference voice's own pitch. It is measured from
 `voice.wav` with `pyworld`, which SoulX-Singer installs, or taken from
 `voice.neomusic` without it.
 
-Checking a sung score and exporting its views need no singer. Audio needs
-`python3`, the folder's `voice.wav` and
-[SoulX-Singer](https://github.com/Soul-AILab/SoulX-Singer), which you install
-yourself (§7 says where neomusic looks for it). See the
-[English voice setup](../examples/neomusic/voices/english-demo/README.md) for the
-example recording. On a CPU, singing takes several times as long as the line
-lasts, so every sung line is cached. A later render sings a line again only if
-its words, notes or timing, the reference voice, the model or the device changed.
+To hear it, install the singer,
+[SoulX-Singer](https://github.com/Soul-AILab/SoulX-Singer), once with
+`neomusic singer fetch` ([§2](#singer)). Checking a sung score and exporting its
+views need no singer.
+
+A voice folder is looked for next to the score, then in each sample directory,
+then in the singer's directory, where `fetch` puts `voices/english-demo`. A
+folder with both `voice.wav` and `voice.neomusic` is used before one that lacks
+either, so `sung "voices/english-demo"` works from any score.
+
+The singer uses the Apple GPU where it can, and the CPU otherwise;
+`NEOMUSIC_SINGER_DEVICE` chooses another device. On an M4 Mac mini's GPU,
+singing takes about twice as long as the line lasts, and on a CPU several times as
+long, so every sung line is cached. A later render sings a line again only if its
+words, notes or timing, the reference voice, the model or the version of the
+singer's software changed. The device is not part of that: with the same install,
+both devices sing the same take.
 
 ## 5. Views: MIDI, numeric sheet, staff
 
@@ -646,25 +692,26 @@ for read, encoding and output errors. The convenience writers `writeAudio`,
 |---|---|---|---|
 | your scores and outputs | wherever you put them; outputs at `-o` | every command | yes (yours) |
 | sample libraries (about 5 GB) and their `downloads/` cache | `neomusic samples path` (default `~/.local/share/neomusic/samples`) | `samples fetch` writes; rendering and `check --assets` read | **yes**: remove with `neomusic samples clean` before uninstalling, or delete the directory |
+| the singer (about 4 GB) and its `downloads/` | `neomusic singer path` (default `~/.local/share/soulx-singer`) | `singer fetch` writes; rendering a sung voice reads | **yes**: remove with `neomusic singer clean` before uninstalling, or delete the directory |
+| sung lines, one WAV each | `~/.cache/neomusic/voice-cache` | rendering a sung voice | yes: safe to delete, they are sung again |
 | extra sample directories | each entry of `NEOMUSIC_SAMPLES` | rendering reads; `fetch`/`clean` use the first entry | yes (yours; `clean` only removes one `fetch` made) |
 | temporary files | the system temp directory (`$TMPDIR`), `neomusic*` names | `play` (the WAV it plays) and `analyze` (float audio for ffmpeg); `render` pipes audio straight to ffmpeg | no: removed when the command ends |
 | stems | `analyze --stems DIR` | `analyze` | yes (yours) |
-| sung lines | `~/.cache/neomusic/voice-cache`, or `NEOMUSIC_VOICE_CACHE` | rendering a sung score | **yes**: safe to delete; the next render sings the lines again |
-| SoulX-Singer | `~/.local/share/soulx-singer`, or `NEOMUSIC_SINGER_HOME`: its checkout in `SoulX-Singer/`, with the weights at `pretrained_models/SoulX-Singer/model.pt`, and its Python environment in `venv/` | rendering a sung score reads | yes (yours; neomusic does not install it) |
-| examples and helper scripts | `$(brew --prefix)/share/neomusic` | `samples fetch` runs `scripts/fetch-samples.py`; sung audio runs `scripts/voice-runner.py` | no (part of the formula) |
+| examples and helper scripts | `$(brew --prefix)/share/neomusic` | `samples fetch` runs `scripts/fetch-samples.py`, `singer fetch` runs `scripts/fetch-singer.py`, and rendering a sung voice runs `scripts/voice-runner.py` | no (part of the formula) |
 
-neomusic has **no config file**, and no caches but the two above. A
-`cabal install` from Hackage leaves the helper scripts out, so `samples fetch`
-and sung audio need Homebrew, a release archive or a checkout.
+neomusic has **no config file**, and no cache besides the sample directory, the
+singer's directory and the sung lines. A `cabal install` from Hackage leaves the
+helper scripts out, so `samples fetch`, `singer fetch` and sung audio need
+Homebrew, a release archive or a checkout.
 
 | Environment variable | Meaning |
 |---|---|
 | `NEOMUSIC_SAMPLES` | `:`-separated sample directories, replacing the default; `fetch` and `clean` use the first entry |
-| `NEOMUSIC_SINGER_HOME` | where SoulX-Singer is, instead of the default |
-| `NEOMUSIC_SINGER_DEVICE` | the PyTorch device that sings; the default is `cpu` |
-| `NEOMUSIC_VOICE_CACHE` | where sung lines are cached, instead of the default |
-| `XDG_DATA_HOME` | moves the default sample directory to `$XDG_DATA_HOME/neomusic/samples`, and SoulX-Singer's to `$XDG_DATA_HOME/soulx-singer` |
-| `XDG_CACHE_HOME` | moves the default cache of sung lines to `$XDG_CACHE_HOME/neomusic/voice-cache` |
+| `NEOMUSIC_SINGER_HOME` | the singer's directory, replacing the default |
+| `NEOMUSIC_SINGER_DEVICE` | `auto` (the default: the Apple GPU if it can run the whole model, else the CPU), `cpu`, `mps` or `cuda` |
+| `NEOMUSIC_VOICE_CACHE` | where sung lines are kept |
+| `XDG_DATA_HOME` | moves the default sample directory to `$XDG_DATA_HOME/neomusic/samples`, and the singer's to `$XDG_DATA_HOME/soulx-singer` |
+| `XDG_CACHE_HOME` | moves the sung lines to `$XDG_CACHE_HOME/neomusic/voice-cache` |
 | `TMPDIR` | where temporary files go (via the system temp directory) |
 
 | External tool | Needed for | If missing |
@@ -672,8 +719,8 @@ and sung audio need Homebrew, a release archive or a checkout.
 | `ffmpeg` (a formula dependency) | `.flac .mp3 .ogg .opus .m4a` output; LUFS in `analyze`; decoding during `samples fetch` (acoustic, rock) | render fails with exit 1; analyze skips LUFS and says so |
 | `lilypond` | `export staff --pdf` | the `.ly` is written, then exit 1 naming it (`brew install lilypond`) |
 | `afplay` (macOS) / `ffplay` or `aplay` | `play` | exit 1 naming them; use `render` |
-| `python3` | `samples fetch` and sung audio | exit 1 naming it |
-| SoulX-Singer | sung audio | exit 1 naming the missing files |
+| `python3` | `samples fetch` and `singer fetch` (singing uses the singer's own Python) | exit 1 naming it |
+| the singer ([§2](#singer)) | sung audio | exit 1 naming `singer fetch` |
 | `bsdtar` or `7z` | `samples fetch --only rock` (the guitar's .7z) | that library fails |
 
 The sample libraries keep their own licences (VSCO 2 CE and the drums,
