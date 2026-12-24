@@ -66,3 +66,4 @@ Pages written before 2026-10-21 came from HaskPlayground, where they moved into 
 | 2026-12-20 | [STAFF-LEGENDS](2026-12-20-STAFF-LEGENDS.md) | intent and record: chord legends (names, guitar and piano diagrams, notes as steps) after the staff |
 | 2026-12-20 | [VOICE-LINES](2026-12-20-VOICE-LINES.md) | intent and record (#41): words a score sings, with SoulX-Singer; Kokoro and SoulX-Singer trials measured |
 | 2026-12-23 | [SINGER-SETUP](2026-12-23-SINGER-SETUP.md) | intent and record: `neomusic singer fetch`, and SoulX-Singer measured on the Apple GPU |
+| 2026-12-25 | [An inspectable rendering plan for NeoMusic](2026-12-25-RENDER-PLAN-INTENT.md) | Share validated render stages across outputs and make reuse explainable. |
