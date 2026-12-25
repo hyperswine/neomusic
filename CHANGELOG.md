@@ -4,7 +4,7 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 (`MAJOR.MAJOR.MINOR.PATCH`, so 1.0.0.0 is the first stable release). After
 1.0, every change starts as a GitHub issue; see `CONTRIBUTING.md`.
 
-## Unreleased
+## 1.0.4.0
 
 - **Install the singer with one command (#42).** `neomusic singer fetch` downloads
   SoulX-Singer, its own Python and the English demo voice (about 3 GB), checks
@@ -23,6 +23,13 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
   looked for in the singer's directory, and a voice folder without a recording
   no longer hides a complete one. The VS Code extension (1.0.2) finds it there
   too, instead of reporting it as missing.
+
+- **Blink Twice.** A new 34-bar example for piano, strings and voice:
+  `examples/neomusic/blink-twice.neomusic`.
+
+The CLI gains the `singer` command, so this is a minor version. The public
+Haskell API is unchanged. Scores without singing render as before, and so do
+sung lines already in the cache.
 
 ## 1.0.3.1
 

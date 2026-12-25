@@ -2,13 +2,36 @@
 
 [Downloads](https://github.com/hyperswine/neomusic/releases) · [Full changelog](CHANGELOG.md) · [Maintainer guide](#releasing-neomusic)
 
-## Unreleased
+## [1.0.4.0](https://github.com/hyperswine/neomusic/releases/tag/v1.0.4.0) · 25 December 2026
+
+Hearing a sung line used to mean setting up SoulX-Singer by hand: its code,
+a Python environment, 3 GB of weights and a trimmed demo recording. One
+command now does all of it, checks every file and is safe to run again.
+
+```sh
+neomusic singer fetch
+neomusic render examples/neomusic/harbour-lights.neomusic -o harbour-lights.wav
+```
+
+- **Apple Silicon Macs and Linux.** The install needs only `python3`. It was
+  run in full on an M4 Mac and on Ubuntu 22.04 (x86-64). `singer path` prints
+  where the singer is and `singer clean` removes it.
+- **Singing on the Apple GPU.** A Mac sings a line in about twice the line's
+  length, more than twice as fast as before. A singer you set up by hand keeps
+  working, and lines already in the cache are not sung again.
+- **The demo voice works from any score.** `sung "voices/english-demo"` is also
+  looked for in the singer's folder. The VS Code extension (1.0.2) finds it
+  there too.
 
 [Blink Twice](examples/neomusic/blink-twice.neomusic) is a new 34-bar score
 for piano, strings and voice. The piano calls twice and the voice answers
 in bar 11. The score lists the samples and singer setup needed to render it.
-This is the only [change since 1.0.3.1](https://github.com/hyperswine/neomusic/compare/v1.0.3.1...main)
-to the example collection.
+
+```neomusic
+sound closeVoice = gain 0.92 (lowpass (hz 7800) 0 (sung "voices/english-demo"))
+call = breath ["Blink twice love so I know it's you" [
+  pulse 7:1/2 9:1/2 11 9:1/2 shimmer [7:3/2] ]] _:1/2
+```
 
 ## [1.0.3.1](https://github.com/hyperswine/neomusic/releases/tag/v1.0.3.1) · 23 December 2026
 
