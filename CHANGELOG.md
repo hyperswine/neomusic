@@ -11,7 +11,9 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
   every file, and is safe to run again. `singer path` prints where it is and
   `singer clean` removes it. It needs only `python3`, and runs on Apple Silicon
   Macs and on Linux. When the singer or the demo voice is missing, `render`
-  names the command. See [the reference](docs/REFERENCE.md#singer).
+  names the command. If you move the singer's folder, `singer fetch` makes it work
+  again from the files already downloaded. See
+  [the reference](docs/REFERENCE.md#singer).
 - **Singing on the Apple GPU.** With the newly installed singer, a Mac sings
   more than twice as fast as with PyTorch 2.2 on the CPU, and the take is the
   same on both devices. A singer set up by hand keeps working as it is. Lines
@@ -19,7 +21,8 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
   back to the CPU.
 - **The demo voice works from any score.** `sung "voices/english-demo"` is also
   looked for in the singer's directory, and a voice folder without a recording
-  no longer hides a complete one.
+  no longer hides a complete one. The VS Code extension (1.0.2) finds it there
+  too, instead of reporting it as missing.
 
 ## 1.0.3.1
 
