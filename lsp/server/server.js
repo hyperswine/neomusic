@@ -58,6 +58,13 @@ function discoverSampleDirs(docPath) {
   return [...new Set(dirs)];
 }
 
+/** The singer's folder, by the rule of `neomusic singer path`. */
+function singerHome() {
+  if (process.env.NEOMUSIC_SINGER_HOME) return process.env.NEOMUSIC_SINGER_HOME;
+  const xdg = process.env.XDG_DATA_HOME;
+  return path.join(xdg && path.isAbsolute(xdg) ? xdg : path.join(os.homedir(), '.local', 'share'), 'soulx-singer');
+}
+
 function findNeoMusicBinary(docPath) {
   if (config.executablePath && fs.existsSync(config.executablePath)) {
     return config.executablePath;
@@ -185,7 +192,7 @@ function updateDocument(uri, text, version) {
 
   const filePath = uriToPath(uri);
   const sampleDirs = discoverSampleDirs(filePath);
-  const analysis = analyzeDocument(text, uri, { filePath, sampleDirs });
+  const analysis = analyzeDocument(text, uri, { filePath, sampleDirs, singerHome: singerHome() });
   const entry = { text, version, analysis, cliTimer: null };
   documents.set(uri, entry);
 

@@ -35,7 +35,8 @@ import threading
 import urllib.error
 import urllib.request
 import zipfile
-from concurrent.futures import ThreadPoolExecutor
+import zlib
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -129,6 +130,38 @@ def supported_platform(lock):
 
 # Downloads ---------------------------------------------------------------------
 
+CUT_OFF = "it is damaged or incomplete"
+
+
+def code_files(path, code):
+    """The files we use from the code archive, by name. Raises if the archive can't be read to its end."""
+    prefix, contents = code["prefix"], {}
+    with tarfile.open(path) as tar:
+        for member in tar:
+            name = member.name[len(prefix):] if member.name.startswith(prefix) else None
+            if member.isfile() and name in code["files"]:
+                contents[name] = tar.extractfile(member).read()
+    return contents
+
+
+def problem_with(item, path):
+    """Why a complete-looking download can't be used, or "".
+
+    GitHub may rebuild the code archive with other bytes, so that one is judged by the
+    files inside it, which the lock lists, and every other file by its own SHA-256.
+    """
+    if "files" not in item:
+        return "" if sha256(path) == item["sha256"] else "its SHA-256 is not the one in the lock"
+    try:
+        contents = code_files(path, item)
+    except (OSError, EOFError, tarfile.TarError, zlib.error):
+        return CUT_OFF
+    for name, digest in item["files"].items():
+        if hashlib.sha256(contents.get(name, b"")).hexdigest() != digest:
+            return f"{name} in it is missing or not the expected version"
+    return ""
+
+
 def tls():
     """Python's own certificates, or macOS's where this Python was installed without any."""
     context = ssl.create_default_context()
@@ -164,11 +197,8 @@ def part_of(path):
 
 
 def download(item, path, progress, stop, context):
-    """Fetch one file, continuing a partial one, and accept it only with its SHA-256.
-
-    GitHub may rebuild the code archive with other bytes. The lock lists the files inside
-    it, which are checked on unpacking, so for that one the archive's own sum is not.
-    """
+    """Fetch one file, continuing a partial one, and accept it only if problem_with finds none.
+    The size of the code archive may change (see there), so that one always starts over."""
     exact = "files" not in item
     part, problem = part_of(path), ""
     for attempt in range(6):
@@ -222,13 +252,13 @@ def download(item, path, progress, stop, context):
         except Exception as error:  # http.client's own errors, such as IncompleteRead
             problem = f"{type(error).__name__}: {error}"
             continue
-        if not exact or sha256(part) == item["sha256"]:
+        problem = problem_with(item, part)
+        if not problem:
             os.replace(part, path)
             return
-        problem = "its SHA-256 is not the one in the lock"
         part.unlink()
         progress.add(-have)
-        if not resumed:  # a fresh, complete copy is wrong too: trying again won't help
+        if not resumed and problem != CUT_OFF:  # a fresh, complete copy is wrong too: trying again won't help
             break
     fail(f"could not download {item['url']}: {problem}. Run the command again to continue.")
 
@@ -239,10 +269,11 @@ def obtain(items, archives, own, offline):
     for item in items:
         path = archives / item["file"]
         if path.exists():
-            if "files" in item or sha256(path) == item["sha256"]:
+            problem = problem_with(item, path)
+            if not problem:
                 continue
             if not own:
-                fail(f"{path} is not the file the singer needs (its SHA-256 differs); move it away and run this again")
+                fail(f"{path} is not the file the singer needs ({problem}); move it away and run this again")
             print(f"  {path.name} is damaged; downloading it again", flush=True)
             path.unlink()
         missing.append(item)
@@ -258,7 +289,8 @@ def obtain(items, archives, own, offline):
         progress.add(held)
     pool = ThreadPoolExecutor(6)
     try:
-        for result in [pool.submit(download, i, archives / i["file"], progress, stop, context) for i in missing]:
+        # As they finish: a small file's error must not wait for the weights.
+        for result in as_completed([pool.submit(download, i, archives / i["file"], progress, stop, context) for i in missing]):
             result.result()
     finally:
         stop.set()  # after an error or Ctrl-C, the other downloads stop at their next block
@@ -327,6 +359,10 @@ class Singer:
     # Each part: is it there and whole?
 
     def env_ok(self):
+        # The environment links to its Python by full path. If the singer's folder was moved
+        # or copied, that link is dead or leads to the old place, though no file has changed.
+        if self.env.resolve() not in self.venv_python.resolve().parents:
+            return False
         listed = read_json(self.env / "files.json")
         if listed is None:
             return False
@@ -389,15 +425,7 @@ class Singer:
                 shutil.rmtree(old)
 
     def unpack_code(self):
-        path, prefix, contents = self.archives / self.code["file"], self.code["prefix"], {}
-        with tarfile.open(path) as tar:
-            for member in tar:
-                name = member.name[len(prefix):] if member.name.startswith(prefix) else None
-                if member.isfile() and name in self.code["files"]:
-                    contents[name] = tar.extractfile(member).read()
-        for name, digest in self.code["files"].items():
-            if hashlib.sha256(contents.get(name, b"")).hexdigest() != digest:
-                fail(f"{path}: {name} is missing or not the expected version; move the archive away and run this again")
+        contents = code_files(self.archives / self.code["file"], self.code)  # obtain has checked them
         for top in {name.split("/")[0] for name in contents}:  # nothing left over from another version
             old = self.repo / top
             shutil.rmtree(old) if old.is_dir() else old.unlink() if old.exists() else None

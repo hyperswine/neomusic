@@ -99,6 +99,35 @@ function testSungVoice() {
     at(0, 'voices/english-demo').defTarget.uri.endsWith('/voices/english-demo/voice.neomusic'),
     'goto definition opens the score in a voice folder'
   );
+
+  // From a score anywhere else, the demo voice is the one in the singer's folder; and
+  // there it wins over the example's own, which has no recording.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'neomusic-lsp-singer-'));
+  try {
+    const singerHome = path.join(tmp, 'singer');
+    const demo = path.join(singerHome, 'voices', 'english-demo');
+    fs.mkdirSync(demo, { recursive: true });
+    for (const f of ['voice.wav', 'voice.neomusic']) fs.writeFileSync(path.join(demo, f), '');
+    const col = { line: 0, character: text.indexOf('voices/english-demo') + 1 };
+    for (const filePath of [path.join(tmp, 'song.neomusic'), file]) {
+      const found = analyzeDocument(text, pathToFileURL(filePath).toString(), { filePath, sampleDirs: [], singerHome });
+      assert.strictEqual(
+        findRefAt(found, col).defTarget.uri,
+        pathToFileURL(path.join(demo, 'voice.neomusic')).toString(),
+        "the demo voice in the singer's folder is found"
+      );
+      const missing = found.diagnostics.filter((d) => d.message.startsWith('Asset not found'));
+      assert.deepStrictEqual(missing.map((d) => d.range.start.line), [1], 'only the missing voice is reported');
+      assert.ok(missing[0].message.includes("the singer's folder"), 'the warning says where it looked');
+    }
+    // A recording is not looked for there.
+    const sampled = 'sound a = sampled "voices/english-demo/voice.wav"';
+    const filePath = path.join(tmp, 'song.neomusic');
+    const res2 = analyzeDocument(sampled, pathToFileURL(filePath).toString(), { filePath, sampleDirs: [], singerHome });
+    assert.strictEqual(res2.diagnostics.length, 1, 'only sung voices are looked for in the singer\'s folder');
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
   console.log('✓ sung voices and lyrics passed');
 }
 

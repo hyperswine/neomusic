@@ -382,6 +382,20 @@ function resolveAssetPath(assetRel, docFilePath, sampleDirs) {
 }
 
 /**
+ * The folder meant by `sung "path"`, as NeoMusic.VoiceFolder finds it: also in the
+ * singer's folder, where `neomusic singer fetch` puts the demo voice, and a voice
+ * with a recording wins over an earlier one without.
+ */
+function resolveVoicePath(voiceRel, docFilePath, sampleDirs, singerHome) {
+  const bases = [docFilePath && path.dirname(docFilePath), ...sampleDirs, singerHome].filter(Boolean);
+  const found = bases
+    .map((dir) => path.resolve(dir, voiceRel))
+    .filter((p) => fs.existsSync(p) && fs.statSync(p).isDirectory());
+  const whole = (p) => ['voice.wav', 'voice.neomusic'].every((f) => fs.existsSync(path.join(p, f)));
+  return found.find(whole) || found[0] || null;
+}
+
+/**
  * The file to open for a resolved asset. A sung voice is a folder, which an
  * editor can't show, so open the score inside it.
  */
@@ -396,6 +410,7 @@ function assetFile(resolved) {
 function analyzeDocument(text, uri, options = {}) {
   const docFilePath = options.filePath || null;
   const sampleDirs = options.sampleDirs || [];
+  const singerHome = options.singerHome || null;
   const { rawLines, allLineTokens, statements } = parseStatements(text);
 
   const diagnostics = [];
@@ -703,10 +718,12 @@ function analyzeDocument(text, uri, options = {}) {
     return `**prelude \`${sig}\`**\n\n\`\`\`neomusic\n${sig} = ${p.def}\n\`\`\`\n\n${p.doc}`;
   }
 
-  function handleQuotedAsset(tok) {
+  function handleQuotedAsset(tok, isVoice = false) {
     pushSem(tok, 'string', 0);
     if (tok.unclosed) return;
-    const resolved = resolveAssetPath(tok.value, docFilePath, sampleDirs);
+    const resolved = isVoice
+      ? resolveVoicePath(tok.value, docFilePath, sampleDirs, singerHome)
+      : resolveAssetPath(tok.value, docFilePath, sampleDirs);
     if (resolved) {
       addRef(
         tok,
@@ -714,13 +731,13 @@ function analyzeDocument(text, uri, options = {}) {
         { uri: pathToFileURL(assetFile(resolved)).toString(), range: makeRange(0, 0, 0) }
       );
     } else {
-      addRef(tok, `**asset** \`${tok.value}\`\n\n*Not found relative to score or \`NEOMUSIC_SAMPLES\`.*`, null);
+      addRef(tok, `**asset** \`${tok.value}\`\n\n*Not found relative to score${isVoice ? ', ' : ' or '}\`NEOMUSIC_SAMPLES\`${isVoice ? " or the singer's folder" : ''}.*`, null);
       if (docFilePath) {
         diagnostics.push({
           range: makeRange(tok.line, tok.start, tok.end),
           severity: DiagnosticSeverity.Warning,
           source: 'neomusic',
-          message: `Asset not found: "${tok.value}" (checked relative to score and NEOMUSIC_SAMPLES).`,
+          message: `Asset not found: "${tok.value}" (checked relative to score${isVoice ? ', ' : ' and '}NEOMUSIC_SAMPLES${isVoice ? " and the singer's folder" : ''}).`,
         });
       }
     }
@@ -774,7 +791,7 @@ function analyzeDocument(text, uri, options = {}) {
       for (let i = 2; i < toks.length; i++) {
         const t = toks[i];
         if (t.kind === 'string') {
-          handleQuotedAsset(t);
+          handleQuotedAsset(t, toks[i - 1].text === 'sung');
         } else if (t.kind === 'number') {
           pushSem(t, 'number', 0);
         } else if (t.kind === 'op') {

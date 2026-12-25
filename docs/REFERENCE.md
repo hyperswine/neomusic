@@ -229,6 +229,8 @@ Linux) and about 4 GB on disk. It lives in one directory:
   the disk is too full. It checks every file against
   `scripts/singer.lock.json`, continues an interrupted download, and is safe
   to run again: it repairs what is missing or damaged and leaves the rest.
+  After you move the directory, run it again: the Python in it is linked by
+  full path, and is rebuilt from the downloads.
   Downloads are kept in `DIR/downloads` (or `D`); `--offline` uses only files
   already there. It runs the installed `scripts/fetch-singer.py` and needs only
   `python3` (3.9 or later).

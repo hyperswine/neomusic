@@ -38,7 +38,7 @@ CODE = {"LICENSE": b"Apache", "cli/inference.py": b"# sing\n", "example/audio/en
 FAKE_PYTHON = """#!/bin/sh
 # Called as: python3 -I -m venv DIR | -I -m pip install ... | -I -c CODE ARGS...
 case "$3" in
-  venv) mkdir -p "$4/bin" && cp "$0" "$4/bin/python" ;;
+  venv) mkdir -p "$4/bin" && ln -s "$0" "$4/bin/python" ;;
   pip) ;;
   *) for last; do :; done
      case "$last" in
@@ -94,6 +94,8 @@ class Server(ThreadingHTTPServer):
     def __init__(self, folder):
         super().__init__(("127.0.0.1", 0), Handler)
         self.folder, self.cut, self.asked, self.ranges = folder, {}, [], True
+        self.sized = True  # GitHub sends the code archive without its length
+        self.held, self.release = None, threading.Event()  # a file to send only after release
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -104,13 +106,19 @@ class Handler(BaseHTTPRequestHandler):
             data = (self.server.folder / name).read_bytes()
         except OSError:
             return self.send_error(404)
+        if name == self.server.held:
+            self.server.release.wait(20)
         start = int(re.fullmatch(r"bytes=(\d+)-", wanted).group(1)) if wanted and self.server.ranges else 0
         self.send_response(206 if start else 200)
         if start:
             self.send_header("Content-Range", f"bytes {start}-{len(data) - 1}/{len(data)}")
-        self.send_header("Content-Length", str(len(data) - start))
+        if self.server.sized:
+            self.send_header("Content-Length", str(len(data) - start))
         self.end_headers()
-        self.wfile.write(data[start:self.server.cut.pop(name, len(data))])
+        try:
+            self.wfile.write(data[start:self.server.cut.pop(name, len(data))])
+        except OSError:  # the installer stopped listening
+            pass
 
     def log_message(self, *args):
         pass
@@ -232,6 +240,56 @@ class FetchSingerTests(unittest.TestCase):
         shutil.rmtree(self.home)
         (self.server.folder / "code.tar.gz").write_bytes(tar_of({**named, "SoulX-Singer-abc/cli/inference.py": b"other"}))
         self.assertIn("cli/inference.py", self.refused())
+
+    def test_a_cut_off_code_archive_is_downloaded_again(self):
+        self.server.sized = False  # so nothing but the archive itself shows that it was cut off
+        self.server.cut["code.tar.gz"] = 100
+        self.assertEqual(self.fetch()[1].count("code.tar.gz"), 2)
+        self.assert_whole()
+        # One kept by an earlier run is replaced too, but only in a folder of ours.
+        cache = self.tmp / "cache"
+        cache.mkdir()
+        for archives in (self.home / "downloads", cache):
+            shutil.rmtree(self.home / "SoulX-Singer/cli")
+            (archives / "code.tar.gz").write_bytes((self.server.folder / "code.tar.gz").read_bytes()[:100])
+            if archives == cache:
+                self.assertIn("move it away", self.refused(archive_dir=cache))
+                self.assertEqual((cache / "code.tar.gz").stat().st_size, 100)
+            else:
+                self.assertEqual(self.fetch()[1], ["code.tar.gz"])
+                self.assert_whole()
+
+    def test_an_error_does_not_wait_for_the_weights(self):
+        (self.server.folder / "torch-1-py3-none-any.whl").unlink()
+        self.server.held = "model.pt"
+        told = threading.Event()
+        real = fetch.as_completed
+
+        def watched(futures):
+            for done in real(futures):
+                if done.exception():
+                    told.set()
+                    self.assertFalse(self.server.release.is_set(), "the error came after the weights")
+                    self.server.release.set()
+                yield done
+
+        with patch.object(fetch, "as_completed", watched):
+            self.assertIn("404", self.refused())
+        self.assertTrue(told.is_set())
+
+    def test_a_moved_or_copied_singer_gets_a_new_environment(self):
+        self.fetch()
+        first = self.home
+        copy, moved = self.tmp / "copy", self.tmp / "moved"
+        shutil.copytree(first, copy, symlinks=True)  # its links lead to the first, which works for now
+        first.rename(moved)                          # its links lead nowhere
+        for self.home in (copy, moved):
+            text, asked = self.fetch(offline=True)
+            self.assertIn("Building the Python environment", text)
+            self.assertEqual(asked, [])
+            self.assert_whole()
+            self.assertIn(self.home.resolve(), (self.home / "venv/bin/python").resolve().parents)
+            self.assertIn("Already installed", self.fetch(offline=True)[0])
 
     def test_offline_names_what_is_missing(self):
         message = self.refused(offline=True)
