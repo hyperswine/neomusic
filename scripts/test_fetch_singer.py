@@ -49,13 +49,18 @@ esac
 """
 
 
-def tar_of(files):
+def tar_of(files, links={}):
+    """A tar.gz of `files` (name to bytes) and symbolic `links` (name to target)."""
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode="w:gz") as tar:
         for name, data in files.items():
             info = tarfile.TarInfo(name)
             info.size, info.mode = len(data), 0o755
             tar.addfile(info, io.BytesIO(data))
+        for name, target in links.items():
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname, info.mode = tarfile.SYMTYPE, target, 0o777
+            tar.addfile(info)
     return out.getvalue()
 
 
@@ -71,7 +76,10 @@ def stand_in(folder, base, sounds=fetch.WORD_SOUNDS, version="1"):
     with wave.open(demo, "wb") as w:
         w.setnchannels(1), w.setsampwidth(2), w.setframerate(24000)
         w.writeframes(b"\0\0" * 121440)  # 5.06 s, as the demo voice's score describes
-    python = tar_of({"python/bin/python3": (FAKE_PYTHON % sounds).encode(), "python/demo.wav": demo.getvalue()})
+    # The link is one of real Python's: relative, from a folder beside its target's.
+    python = tar_of({"python/bin/python3": (FAKE_PYTHON % sounds).encode(), "python/demo.wav": demo.getvalue(),
+                     "python/share/terminfo/a/adm1178": b"terminal"},
+                    {"python/share/terminfo/1/1178": "../a/adm1178"})
     words = io.BytesIO()
     with zipfile.ZipFile(words, "w") as z:
         z.writestr("cmudict/cmudict", "LIGHTS")
@@ -161,6 +169,8 @@ class FetchSingerTests(unittest.TestCase):
             self.assertEqual((repo / name).read_bytes(), data)
         self.assertTrue((self.home / "venv/bin/python").is_file())
         self.assertTrue((self.home / "venv/nltk_data/corpora/cmudict/cmudict").is_file())
+        link = (self.home / "venv").resolve().parent / "python/share/terminfo/1/1178"
+        self.assertEqual((link.is_symlink(), link.read_bytes()), (True, b"terminal"))
         voice = self.home / "voices/english-demo"
         self.assertEqual((voice / "voice.neomusic").read_bytes(), fetch.DEMO_SCORE.read_bytes())
         with wave.open(str(voice / "voice.wav")) as w:
@@ -325,6 +335,16 @@ class FetchSingerTests(unittest.TestCase):
         with patch.object(fetch.shutil, "disk_usage", lambda path: SimpleNamespace(free=1000)):
             self.assertIn("not enough space", self.refused())
         self.assertEqual(self.server.asked, [])
+
+    def test_an_archive_that_reaches_outside_its_folder_is_not_unpacked(self):
+        for files, links in (({"../out": b"x"}, {}), ({"/out": b"x"}, {}), ({"a/in": b"x"}, {"a/b/up": "../../../out"}),
+                             ({"in": b"x"}, {"up": "/etc"})):
+            archive, folder = self.tmp / "bad.tar.gz", self.tmp / "unpacked"
+            archive.write_bytes(tar_of(files, links))
+            with self.assertRaises(SystemExit) as stopped:
+                fetch.unpack(archive, folder)
+            self.assertIn("would land outside", str(stopped.exception))
+            self.assertFalse(folder.exists())
 
     def test_a_new_version_replaces_the_old_one_only_when_it_works(self):
         self.fetch()
