@@ -73,6 +73,30 @@ def fail(message):
     raise SystemExit("singer fetch: " + message)
 
 
+def unpack(archive, folder):
+    """Unpack a tar archive whose files and links all stay inside `folder`.
+
+    The archive is already the pinned one, sum checked. The check here is ours and
+    not tarfile's "data" filter, because that filter in Python 3.10.12 and 3.11.4
+    (Ubuntu 22.04's among them) reads a relative link as if it began at the top of
+    the archive, and so refuses Python's own `share/terminfo/1/1178 -> ../a/adm1178`.
+    """
+    root = os.path.abspath(folder)
+    inside = lambda path: os.path.commonpath([root, os.path.normpath(path)]) == root
+    with tarfile.open(archive) as tar:
+        members = tar.getmembers()
+        for m in members:
+            place = os.path.join(root, m.name)
+            ok = (m.isfile() or m.isdir() or m.issym() or m.islnk()) and not os.path.isabs(m.name) and inside(place)
+            if ok and (m.issym() or m.islnk()):
+                # A symbolic link counts from its own folder, a hard link from the top.
+                start = os.path.dirname(place) if m.issym() else root
+                ok = not os.path.isabs(m.linkname) and inside(os.path.join(start, m.linkname))
+            if not ok:
+                fail(f"{Path(archive).name} holds {m.name!r}, which would land outside {folder}. Nothing was unpacked.")
+        tar.extractall(folder, members, **({"filter": "fully_trusted"} if hasattr(tarfile, "fully_trusted_filter") else {}))
+
+
 def size_text(n):
     return f"{n / 1e9:.2f} GB" if n >= 1e8 else f"{n / 1e6:.0f} MB" if n >= 1e6 else f"{max(n, 1000) / 1e3:.0f} kB"
 
@@ -390,8 +414,7 @@ class Singer:
         """A complete environment, or none: files.json is written last, once it works."""
         shutil.rmtree(self.env, ignore_errors=True)
         self.env.mkdir(parents=True)
-        with tarfile.open(self.archives / self.python["file"]) as tar:
-            tar.extractall(self.env, **({"filter": "data"} if hasattr(tarfile, "data_filter") else {}))
+        unpack(self.archives / self.python["file"], self.env)
         run([self.env / "python" / "bin" / "python3", "-I", "-m", "venv", self.env / "venv"], "making the Python environment")
         pip = [self.venv_python, "-I", "-m", "pip", "install", "--no-index", "--no-deps", "--no-build-isolation",
                "--no-cache-dir", "--disable-pip-version-check", "--quiet"]
