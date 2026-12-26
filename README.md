@@ -121,6 +121,10 @@ Documentation alone needs no version bump. Run `scripts/release check` before
 merging. Before tagging, follow the [release checklist](RELEASE.md) and commit
 the new version's API snapshot.
 
+Create the issues before making a release: one for each change that goes into
+it and one for the release itself. Do not tag a version while a change in it
+has no issue.
+
 ## Layout
 
 | path | what it is |
