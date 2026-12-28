@@ -4,6 +4,10 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 (`MAJOR.MAJOR.MINOR.PATCH`, so 1.0.0.0 is the first stable release). After
 1.0, every change starts as a GitHub issue; see `CONTRIBUTING.md`.
 
+## Unreleased
+
+- **Documentation:** [architecture review](docs/2026-12-28-NEOMUSIC-ARCHITECTURE-REVIEW.md) (#49). Records remaining design edges and suggested regression tests; no runtime or API changes.
+
 ## 1.0.4.0
 
 - **Install the singer with one command (#42).** `neomusic singer fetch` downloads
