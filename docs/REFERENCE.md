@@ -741,3 +741,9 @@ it sounds, and release notes say so. The commands, options and exit codes in
 §2 and the exports of the modules in §6 are only added to in 1.x. Breaking
 changes wait for 2.0. Every change after 1.0 starts as a GitHub issue (see
 [CONTRIBUTING](../CONTRIBUTING.md)).
+
+### Named sections and form
+
+A left-margin `section name` introduces indented part lines. Deeper indentation continues a part line. List section names in performance order on one `form:` line. Names may repeat. Every explicitly written part must last the whole section, including `conductor`. An omitted part rests for its duration. Use `fill` when a short part should finish in silence. Put all part lines inside sections in this mode.
+
+An optional top-level `wrap right: humanize 8 [sectionMusic]` receives the entire assembled right-hand part, including rests, in `sectionMusic`. Its output must preserve the total beat length. A transform inside a section starts again on each occurrence. Section-local conductor changes follow that occurrence when the form is reordered.

@@ -10,9 +10,9 @@ module NeoMusic.Language
   , parseSounds, parseSoundsWith, parseSoundsWithVoices, prettyScore, pitchNumber ) where
 
 import qualified Control.Exception as E
-import Control.Monad (foldM, forM_, unless, void, when)
+import Control.Monad (foldM, forM, forM_, unless, void, when)
 import Data.Char (isSpace)
-import Data.List (intercalate, nub)
+import Data.List (intercalate, nub, partition)
 import qualified Data.Map.Strict as M
 import Data.Ratio ((%), numerator, denominator)
 import qualified NeoMusic.Audio as A
@@ -667,23 +667,95 @@ checkDocument input = do
   doc <- parseDocumentFrom Deferred input
   scoreSummary (performance doc) (score doc)
 
+type SourceRow = (Int, String)
+
+-- Section bodies introduce one indentation level. Strip that level before
+-- applying the usual continuation rule, retaining the original line numbers.
+sectionSource :: String -> Either String ([SourceRow], [(Name,[SourceRow])])
+sectionSource input
+  | any isHeader (lines input) = scan (zip [1..] (lines input))
+  | otherwise = Right (sourceLines input, [])
+  where
+    isHeader s = takeWord s == "section" && not (isBinding s) && take 1 s == "s"
+    blank row = case dropWhile isSpace (snd row) of
+      [] -> True
+      '-':'-':_ -> True
+      _ -> False
+    inside row = blank row || maybe False isSpace (firstChar (snd row))
+    firstChar [] = Nothing
+    firstChar (x:_) = Just x
+    logical [] = []
+    logical rows@((start,_):_) =
+      [(start + offset - 1, text) | (offset,text) <- sourceLines (unlines (map snd rows))]
+    scan [] = Right ([],[])
+    scan (row@(i,text):rest) = do
+      let (body,following) = span inside rest
+          whole = logical (row:body)
+      (ordinary,sections) <- scan following
+      case sourceLines text of
+        [(_,header)] | takeWord header == "section" && not (isBinding header) -> do
+          sectionName <- runLine i (keyword "section" *> ident) header
+          let indents = [length (takeWhile isSpace raw) | r@(_,raw) <- body, not (blank r)]
+          case indents of
+            [] -> Left ("empty section: " ++ sectionName)
+            _ -> pure (ordinary, (sectionName,logical [(n,drop (minimum indents) raw) | (n,raw) <- body]):sections)
+        _ -> pure (whole ++ ordinary,sections)
+
 parseDocumentFrom :: Recordings -> String -> Either String Document
 parseDocumentFrom recordings input = do
   (fromPreludeDefs, preludeKinds) <- prelude
-  let ls = sourceLines input
+  (ls,sections) <- sectionSource input
   (defs, kinds) <- parseDefinitions False preludeKinds ls
   sounds <- (`M.union` M.map A.Classic presets) <$> parseSoundsFrom recordings input
   let nonbindings = [(i,s) | (i,s) <- ls, not (isBinding s)]
       initial = (defaultPerformance, SheetView 4 "C" M.empty True, tuning defaultInstrument, [], [])
       env = Env defs fromPreludeDefs False M.empty []
-  (perf,view,_,voices,_) <- foldM (readStatement kinds sounds) initial nonbindings
+  let (formRows, otherRows) = partition (\(_,s) -> takeWhile (/= ':') s == "form" && ':' `elem` s) nonbindings
+      (wrapRows, declarations) = partition (\(_,s) -> takeWord s == "wrap") otherRows
+  (perf,view,_,voices,_) <- foldM (readStatement kinds sounds) initial
+    (if null sections then nonbindings else declarations)
   -- Every line is a part; a conductor line is a part without notes. Tempo
   -- written anywhere is hoisted into the one shared clock ('ensemble').
-  parts <- mapM (\(name,expr) -> do
+  let readPart (name,expr) = do
                    part <- evaluate env name expr
                    checked <- if name == "conductor" then conductorTrack part else pure part
                    validateLyrics (meter view) checked
-                   pure (name, checked)) voices
+                   pure (name, checked)
+  parts <- if null sections then mapM readPart voices else do
+    unless (null voices) (Left "put part lines inside sections when using a form")
+    unless (length sections == length (nub (map fst sections))) (Left "duplicate section")
+    order <- case formRows of
+      [(i,s)] -> runLine i (keyword "form" *> symbol ":" *> many1 ident) s
+      _ -> Left "a sectioned score needs exactly one form"
+    decoded <- forM sections $ \(sectionName, rows) -> do
+      local <- forM rows $ \(i,s) -> do
+        line <- runLine i ((,) <$> ident <* symbol ":" <*> expression kinds []) s
+        unless (fst line == "conductor" || M.member (fst line) (instruments perf))
+          (Left ("unknown part " ++ fst line ++ " in section " ++ sectionName))
+        readPart line
+      let table = M.fromList local
+          spanBeats = maximum (map (scoreLength . snd) local)
+      unless (M.size table == length local) (Left ("duplicate part in section " ++ sectionName))
+      forM_ local $ \(partName, music) -> unless (scoreLength music == spanBeats)
+        (Left ("section " ++ sectionName ++ ", " ++ partName ++ ": " ++ ratText (scoreLength music)
+          ++ " beats, expected " ++ ratText spanBeats))
+      pure (sectionName,(spanBeats,table))
+    let library = M.fromList decoded
+    ordered <- forM order $ \n -> maybe (Left ("unknown section: " ++ n)) Right (M.lookup n library)
+    wrappers <- forM wrapRows $ \(i,s) -> runLine i
+      (keyword "wrap" *> ((,) <$> ident <* symbol ":" <*> expression (M.insert "sectionMusic" [] kinds) [])) s
+    let names = nub (concatMap (M.keys . snd) ordered)
+    unless (length wrappers == length (nub (map fst wrappers))) (Left "duplicate whole-part wrapper")
+    forM_ wrappers $ \(n,_) -> unless (n `elem` names) (Left ("wrapper for unused part: " ++ n))
+    forM names $ \n -> do
+      let joined = mconcat [M.findWithDefault (Silence d) n table | (d,table) <- ordered]
+      wrapped <- case lookup n wrappers of
+        Nothing -> Right joined
+        Just expr -> evaluate env {locals = M.singleton "sectionMusic" (MusicV joined)} n expr
+      unless (scoreLength wrapped == scoreLength joined) (Left ("wrapper changed duration of " ++ n))
+      checked <- if n == "conductor" then conductorTrack wrapped else Right wrapped
+      validateLyrics (meter view) checked
+      pure (n,checked)
   result <- ensemble parts
   validateWith (readsFiles recordings) perf result
   pure (Document perf view result)

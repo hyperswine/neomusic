@@ -108,6 +108,22 @@ scoreGroup = Group "NeoMusic score and views"
         Left err -> assert ("a note crosses beat 2 in right" `isInfixOf` err)
         Right _ -> failure
       assert (isLeft (readPart "right: per 2 stretch 2 [0 1]")))
+  , ("section forms repeat with exact rests, conductor offsets and a continuous part transform", withTests 1 $ property $ do
+      let intro = "section intro\n  right: 0 2\n"
+          chorus = "section chorus\n  right: 4 5\n  left: 7:2\n"
+          coda = "section coda\n  right: 1:2\n  conductor: rit 0.8 [_:2]\n"
+          setup = header ++ "instrument left = sine\n"
+      arranged <- evalEither (parseDocument (setup ++ intro ++ chorus ++ coda
+        ++ "form: intro chorus chorus coda\nwrap right: humanize 8 [sectionMusic]"))
+      written <- evalEither (parseDocument (setup ++ "right: humanize 8 [0 2 4 5 4 5 1:2]\nleft: _:2 7:2 7:2 _:2\nconductor: _:6 rit 0.8 [_:2]"))
+      -- Compare actual events and onsets including generated lags; each voice
+      -- may be enumerated in a different order in a parallel score.
+      let scheduled doc = sortOn (\e -> (instrument e,onset e)) . filter (not . null . pitches . event) . snd <$> flatten (score doc)
+      scheduled arranged === scheduled written
+      tempoNodes (score arranged) === tempoNodes (score written)
+      assert (isLeft (parseDocument (setup ++ "section bad\n  right: 0\n  left: 1 2\nform: bad")))
+      assert (isLeft (parseDocument (setup ++ intro ++ "form: missing")))
+      assert (isLeft (parseDocument (setup ++ intro ++ "right: 0\nform: intro"))))
   , ("parallel retrograde and fractional timing", withTests 1 $ property $ do
       doc <- evalEither (parseDocument (header++"right: rev [0 & 7:2]"))
       (_,es) <- evalEither (flatten (score doc))
