@@ -747,3 +747,5 @@ changes wait for 2.0. Every change after 1.0 starts as a GitHub issue (see
 A left-margin `section name` introduces indented part lines. Deeper indentation continues a part line. List section names in performance order on one `form:` line. Names may repeat. Every explicitly written part must last the whole section, including `conductor`. An omitted part rests for its duration. Use `fill` when a short part should finish in silence. Put all part lines inside sections in this mode.
 
 An optional top-level `wrap right: humanize 8 [sectionMusic]` receives the entire assembled right-hand part, including rests, in `sectionMusic`. Its output must preserve the total beat length. A transform inside a section starts again on each occurrence. Section-local conductor changes follow that occurrence when the form is reordered.
+
+Sheet exports label each occurrence at its starting beat. Staff engraving places rehearsal marks on a parallel spacer line. Use `analyze FILE --sections form` for a separate measurement window for each occurrence.

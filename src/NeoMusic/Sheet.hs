@@ -7,7 +7,7 @@ import Data.List (intercalate, nub, sort, sortOn, (\\))
 import qualified Data.Map.Strict as M
 import Data.Ratio (denominator, numerator)
 import NeoMusic.Chords (Shape (..), chordName, guitarShape, guitarStrings, noteName, soundingChords)
-import NeoMusic.Language (SheetView (..), Staff (..))
+import NeoMusic.Language (SheetView (..), sectionSpans, Staff (..))
 import NeoMusic.Midi (midiPitch)
 import qualified NeoMusic.Pitch as P
 import NeoMusic.Score hiding (chord)
@@ -110,10 +110,12 @@ engraveWith options perf view score = do
               ++ keyName
               ++ " \\major\n"
               ++ (if null marks then "    " ++ metronome (bpm perf) ++ "\n" else "")
-              ++ bodyBlock
+              ++ (if name == Treble && not (null rehearsal) then
+                    "    << { " ++ spacers 0 rehearsal ++ "} { " ++ bodyBlock ++ "} >>\n" else bodyBlock)
               ++ "  }\n"
       -- Tempo marks live on a spacer line between the staves, so they never
       -- split the notes; LilyPond prints them above the system.
+      rehearsal = [(at, "\\mark \\markup \\box " ++ show title) | (title,at,_) <- sectionSpans view]
       tempoLine = if null marks then "" else "  \\new Dynamics { " ++ spacers 0 marks ++ "}\n"
       spacers at [] = spacer (total - at)
       spacers at ((t, mark) : more) = spacer (t - at) ++ mark ++ " " ++ spacers t more

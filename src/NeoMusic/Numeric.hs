@@ -4,7 +4,7 @@
 -- a column, so events that sound together are printed one above the other. A
 -- column is a moment in time, not a bar; blank cells mean the lane's previous
 -- event is still sounding. Wrapping into systems is page layout only.
-module NeoMusic.Numeric (NumericView (..), plain, numeric, numericPage, numericHtml, numericLanes, Legend (..), legend) where
+module NeoMusic.Numeric (NumericView (..), plain, numeric, numericPage, numericHtml, numericPageWithSections, numericHtmlWithSections, numericLanes, Legend (..), legend) where
 
 import Data.List (intercalate, nub, sort, sortOn)
 import qualified Data.Map.Strict as M
@@ -86,13 +86,15 @@ lyricText Hold = "_"
 -- | One column per distinct onset across all lanes, plus every tempo change's
 -- start and end; a lane has a cell in a column only if something starts there.
 -- The tempo lane comes first and only when the score has tempo changes.
-layout :: NumericView -> Score -> Either String [(Name, [Maybe Cell])]
-layout view score = do
+layout :: [(Rational,String)] -> NumericView -> Score -> Either String [(Name, [Maybe Cell])]
+layout sections view score = do
   lanes <- map (fmap (map (\(e, ml) -> (visible view e, ml)))) <$> numericLanesWithLyrics score
   marks <- tempoMarks score
   let starts items = M.fromList (zip (scanl (+) 0 (map (dur . fst) items)) items)
-      columns = nub (sort (concatMap (M.keys . starts . snd) lanes ++ map fst marks))
+      columns = nub (sort (concatMap (M.keys . starts . snd) lanes ++ map fst marks ++ map fst sections))
       markAt = M.fromList marks
+      sectionAt = M.fromListWith (flip (\a b -> a ++ " / " ++ b)) sections
+      sectionRow = [("section", map (fmap MarkCell . (`M.lookup` sectionAt)) columns) | not (null sections)]
       tempoRow = [("tempo", map (fmap MarkCell . (`M.lookup` markAt)) columns) | not (null marks)]
       laneRows (name, items) =
         let at = starts items
@@ -100,7 +102,7 @@ layout view score = do
             lyCells = map ((\m -> m >>= snd >>= Just . LyricCell) . (`M.lookup` at)) columns
             hasLyrics = any (\c -> case c of Just _ -> True; Nothing -> False) lyCells
         in evRow : [("", lyCells) | hasLyrics]
-  pure (tempoRow ++ concatMap laneRows lanes)
+  pure (sectionRow ++ tempoRow ++ concatMap laneRows lanes)
 
 -- | Tempo annotations by written beat, as source-like text: a shape where it
 -- starts, and where it ends "a tempo" (or "straight" after swing) unless an
@@ -181,16 +183,19 @@ shownRows rows columns = [row | row@(name, cells) <- rows, not (hidden name cell
 -- | Aligned lanes on unbounded lines, without a legend.
 numeric :: NumericView -> Score -> Either String String
 numeric view score = do
-  rows <- layout view score
+  rows <- layout [] view score
   let widths = columnWidths rows
   pure (unlines (textSystem rows widths [0 .. length widths - 1]))
 
 -- | A printable page: the interpretation legend, then aligned lanes wrapped
 -- into systems about 72 characters wide.
 numericPage :: NumericView -> Performance -> Score -> Either String String
-numericPage view perf score = do
+numericPage = numericPageWithSections []
+
+numericPageWithSections :: [(Rational,String)] -> NumericView -> Performance -> Score -> Either String String
+numericPageWithSections sections view perf score = do
   info <- shownLegend view <$> legend perf score
-  rows <- layout view score
+  rows <- layout sections view score
   let widths = columnWidths rows
       labelWidth = maximum (0 : [length name + 2 | (name, _) <- rows])
       body = map (textSystem rows widths) (systems (max 24 (72 - labelWidth)) widths)
@@ -327,9 +332,12 @@ gateMark e
 -- visual sketch: equal double strokes sit above events; they do not yet
 -- encode rhythm or pitch height.
 numericHtml :: NumericView -> Performance -> Score -> Either String String
-numericHtml view perf score = do
+numericHtml = numericHtmlWithSections []
+
+numericHtmlWithSections :: [(Rational,String)] -> NumericView -> Performance -> Score -> Either String String
+numericHtmlWithSections sections view perf score = do
   info <- shownLegend view <$> legend perf score
-  rows <- layout view score
+  rows <- layout sections view score
   let widths = columnWidths rows
   pure $
     "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"

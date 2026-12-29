@@ -103,7 +103,7 @@ cliGroup = Group "neomusic command line"
       parseArgs ["analyze", "a.neomusic", "--bars=29-36"] === Right (Run (Analyze "a.neomusic" bars))
       parseArgs ["analyze", "--stems", "out/stems", "a.neomusic", "--bars", "1-8"]
         === Right (Run (Analyze "a.neomusic" bars {optBars = Just (1, 8), optStems = Just "out/stems"}))
-      let sections = defaultAnalyzeOpts {optSections = Just 8}
+      let sections = defaultAnalyzeOpts {optSections = Just (BarsPerWindow 8)}
       parseArgs ["analyze", "a.neomusic", "--sections", "8"] === Right (Run (Analyze "a.neomusic" sections))
       mapM_ (\flags -> assert (isLeft (parseArgs (["analyze", "a.neomusic"] ++ flags))))
         [ ["--bars", "0-8"], ["--bars", "9-8"], ["--bars", "8"], ["--bars", "a-b"], ["--bars"], ["--stems"]

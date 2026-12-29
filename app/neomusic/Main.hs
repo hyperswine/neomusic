@@ -12,7 +12,7 @@ import GHC.IO.Encoding (setLocaleEncoding, utf8)
 import Control.Monad (forM_, when)
 import NeoMusic.Language
 import NeoMusic.Midi (midi)
-import NeoMusic.Numeric (NumericView (..), numericHtml, numericPage, plain)
+import NeoMusic.Numeric (NumericView (..), numericHtmlWithSections, numericPageWithSections, plain)
 import NeoMusic.Sheet (Legend (..), StaffOptions (..), engraveWith)
 import qualified NeoMusic.Score as S
 import qualified NeoMusic.Voice as Voice
@@ -60,12 +60,13 @@ runCommand command = case command of
   ExportSheet input output opts -> do
     doc <- readViewDocument input
     let reading = plain {showMarks = optMarks opts, flatBars = optFlat opts}
+        marks = [(at,name) | (name,at,_) <- sectionSpans (sheetView doc)]
         perf = performance doc
         music = score doc
     case output of
-      Nothing -> orDie (numericPage reading perf music) >>= putStr
-      Just file | takeExtension file == ".html" -> orDie (numericHtml reading perf music) >>= writeFile file
-                | otherwise -> orDie (numericPage reading perf music) >>= writeFile file
+      Nothing -> orDie (numericPageWithSections marks reading perf music) >>= putStr
+      Just file | takeExtension file == ".html" -> orDie (numericHtmlWithSections marks reading perf music) >>= writeFile file
+                | otherwise -> orDie (numericPageWithSections marks reading perf music) >>= writeFile file
   ExportStaff input output opts -> do
     doc <- readViewDocument input
     let view = (sheetView doc) {numbers = optNumbers opts}
@@ -180,18 +181,24 @@ analyzeFile opts input = do
       -- One window as asked for, successive groups of N bars, or the whole piece.
       barsOf lastBar = case (optBars opts, optSections opts) of
         (Just (a, b), _) -> [(a, min b lastBar)]
-        (Nothing, Just n) -> [(a, min (a + n - 1) lastBar) | k <- [0 .. max 0 (lastBar - 1) `div` n], let a = 1 + k * n]
+        (Nothing, Just (BarsPerWindow n)) -> [(a, min (a + n - 1) lastBar) | k <- [0 .. max 0 (lastBar - 1) `div` n], let a = 1 + k * n]
         -- Unasked for, the whole render, its ring included.
         _ -> []
+  let spans = sectionSpans (sheetView doc)
+      named = optSections opts == Just NamedSections
+  when (named && null spans) (die "--sections form needs a named form")
   cfg <- Voice.defaultVoiceRunnerConfig
   timeline <- Voice.synthesizeTimeline cfg perf music >>= orDie
   (total, _) <- orDie (S.flatten music)
   let lastBar = ceiling (total / fromIntegral beatsPerBar) :: Int
       asked = isJust (optBars opts) || isJust (optSections opts)
-      windows = case map toSamples (barsOf lastBar) of [] -> [(0, maxBound)]; ws -> ws
+      windows | named = [(floor (atBeat a * rate), ceiling (atBeat b * rate)) | (_,a,b) <- spans]
+              | otherwise = case map toSamples (barsOf lastBar) of [] -> [(0, maxBound)]; ws -> ws
   putStr (concat [printf "Window %d: bars %d-%d (%d beats a bar), beats %d-%d, %.3f-%.3f s\n" (i :: Int) a b beatsPerBar
                     ((a - 1) * beatsPerBar) (b * beatsPerBar) (atBeat (beatOf (a - 1))) (atBeat (beatOf b))
                  | asked, (i, (a, b)) <- zip [1 :: Int ..] (barsOf lastBar)])
+  when named $ forM_ (zip [1 :: Int ..] spans) $ \(i,(name,a,b)) ->
+    printf "Window %d: %s, %.3f-%.3f s\n" i name (atBeat a) (atBeat b)
   rendered <- orDie (A.renderTimelinePremaster mix timeline)
   stems <- orDie (A.partStems mix timeline)
   -- The parts are measured on their own threads, one to a core, so a stem is

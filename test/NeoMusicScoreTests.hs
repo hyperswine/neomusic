@@ -119,6 +119,12 @@ scoreGroup = Group "NeoMusic score and views"
       -- Compare actual events and onsets including generated lags; each voice
       -- may be enumerated in a different order in a parallel score.
       let scheduled doc = sortOn (\e -> (instrument e,onset e)) . filter (not . null . pitches . event) . snd <$> flatten (score doc)
+      sectionSpans (sheetView arranged) === [("intro",0,2),("chorus",2,4),("chorus",4,6),("coda",6,8)]
+      staffText <- evalEither (engrave (performance arranged) (sheetView arranged) (score arranged))
+      assert ("\\mark \\markup \\box \"chorus\"" `isInfixOf` staffText)
+      let labels = [(at,nm) | (nm,at,_) <- sectionSpans (sheetView arranged)]
+      page <- evalEither (numericPageWithSections labels plain (performance arranged) (score arranged))
+      assert ("section:" `isInfixOf` page && "chorus" `isInfixOf` page)
       scheduled arranged === scheduled written
       tempoNodes (score arranged) === tempoNodes (score written)
       assert (isLeft (parseDocument (setup ++ "section bad\n  right: 0\n  left: 1 2\nform: bad")))

@@ -5,7 +5,7 @@
 -- prelude of ordinary definitions ("NeoMusic.Prelude") is read before every
 -- document; a document's own definitions shadow it. See docs/2026-10-13-NEOMUSIC-PRELUDE.md.
 module NeoMusic.Language
-  ( Document(..), SheetView(..), Staff(..), Assets(..), noAssets
+  ( Document(..), SheetView(..), sectionSpans, Staff(..), Assets(..), noAssets
   , parseDocument, parseDocumentWith, parseDocumentWithVoices, checkDocument, documentAssets, documentVoices, loadDocument, loadViewDocument, checkAssets
   , parseSounds, parseSoundsWith, parseSoundsWithVoices, prettyScore, pitchNumber ) where
 
@@ -31,7 +31,14 @@ data Staff = Treble | Bass deriving (Eq, Ord, Show)
 -- | 'numbers' prints each note's Neo step under it (chords stacked), so the
 -- staff view carries the numeric notation alongside the traditional one.
 data SheetView = SheetView { meter :: Int, key :: String, staves :: M.Map Name Staff, numbers :: Bool }
+  | FormView { meter :: Int, key :: String, staves :: M.Map Name Staff, numbers :: Bool
+             , formOccurrences :: [(Name, Rational, Rational)] }
   deriving (Eq, Show)
+-- | Named occurrences with start and end in exact score beats.
+sectionSpans :: SheetView -> [(Name, Rational, Rational)]
+sectionSpans (FormView _ _ _ _ spans) = spans
+sectionSpans _ = []
+
 data Document = Document { performance :: Performance, sheetView :: SheetView, score :: Score }
   deriving (Eq, Show)
 
@@ -721,7 +728,10 @@ parseDocumentFrom recordings input = do
                    checked <- if name == "conductor" then conductorTrack part else pure part
                    validateLyrics (meter view) checked
                    pure (name, checked)
-  parts <- if null sections then mapM readPart voices else do
+  (parts, resultView) <- if null sections then do
+    tracks <- mapM readPart voices
+    pure (tracks,view)
+  else do
     unless (null voices) (Left "put part lines inside sections when using a form")
     unless (length sections == length (nub (map fst sections))) (Left "duplicate section")
     order <- case formRows of
@@ -747,7 +757,7 @@ parseDocumentFrom recordings input = do
     let names = nub (concatMap (M.keys . snd) ordered)
     unless (length wrappers == length (nub (map fst wrappers))) (Left "duplicate whole-part wrapper")
     forM_ wrappers $ \(n,_) -> unless (n `elem` names) (Left ("wrapper for unused part: " ++ n))
-    forM names $ \n -> do
+    tracks <- forM names $ \n -> do
       let joined = mconcat [M.findWithDefault (Silence d) n table | (d,table) <- ordered]
       wrapped <- case lookup n wrappers of
         Nothing -> Right joined
@@ -756,9 +766,12 @@ parseDocumentFrom recordings input = do
       checked <- if n == "conductor" then conductorTrack wrapped else Right wrapped
       validateLyrics (meter view) checked
       pure (n,checked)
+    let edges = scanl (+) 0 (map fst ordered)
+        spans = zip3 order edges (drop 1 edges)
+    pure (tracks,FormView (meter view) (key view) (staves view) (numbers view) spans)
   result <- ensemble parts
   validateWith (readsFiles recordings) perf result
-  pure (Document perf view result)
+  pure (Document perf resultView result)
   where
     readStatement kinds sounds (p,v,t,vs,seen) (line,s) = do
       let first = takeWord s

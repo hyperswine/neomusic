@@ -8,7 +8,7 @@
 -- worked only after @-o@ and @--help@ fell through to the usage error.
 module NeoMusic.Cli
   ( Invocation (..), Command (..)
-  , AudioOpts (..), defaultAudioOpts, AnalyzeOpts (..), defaultAnalyzeOpts
+  , AudioOpts (..), defaultAudioOpts, SectionGrouping (..), AnalyzeOpts (..), defaultAnalyzeOpts
   , SheetOpts (..), defaultSheetOpts, StaffOpts (..), defaultStaffOpts
   , SamplesCommand (..), FetchOpts (..), defaultFetchOpts
   , SingerCommand (..), SingerFetchOpts (..), defaultSingerFetchOpts
@@ -64,9 +64,11 @@ defaultAudioOpts :: AudioOpts
 defaultAudioOpts = AudioOpts { optDither = True, optRate = Nothing, optBits = Nothing, optMp3Quality = Nothing, optLoop = False }
 
 -- | Options for @analyze@.
+data SectionGrouping = BarsPerWindow Int | NamedSections deriving (Eq, Show)
+
 data AnalyzeOpts = AnalyzeOpts
   { optBars :: Maybe (Int, Int)   -- ^ @--bars A-B@: select mix and part tables for bars A to B
-  , optSections :: Maybe Int      -- ^ @--sections N@: group consecutive bars in non-overlapping windows
+  , optSections :: Maybe SectionGrouping      -- ^ @--sections N@: group consecutive bars in non-overlapping windows
   , optStems :: Maybe FilePath }  -- ^ @--stems DIR@: also write each part's premaster stem there
   deriving (Eq, Show)
 
@@ -204,7 +206,7 @@ commandHelp name = fmap (unlines . (++ conventions)) $ case name of
     , "Renders the score and reports peaks, the master gain, the notes sounding at the peak,"
     , "each part's level in the mix and, with ffmpeg on PATH, EBU R128 loudness."
     , "  --bars A-B       show mix and part tables for bars A to B (from 1)"
-    , "  --sections N     group tables by N non-overlapping bars (last may be shorter)"
+    , "  --sections N|form  group by N bars or by named section occurrences"
     , "  --stems DIR      write full-length premaster files as DIR/<part>.wav"
     , "Headline peaks, gain, overs, mastered RMS and FFmpeg measurements cover the full render."
     ]
@@ -330,7 +332,7 @@ parseArgs args = case args of
     (flags, files) <- options "analyze" [Opt ["--bars"] True, Opt ["--sections"] True, Opt ["--stems"] True] rest
     file <- one "analyze" files
     bars <- traverse barsOf (value "--bars" flags)
-    sections <- traverse sectionsOf (value "--sections" flags)
+    sections <- traverse (\s -> if s == "form" then Right NamedSections else BarsPerWindow <$> sectionsOf s) (value "--sections" flags)
     case (bars, sections) of
       (Just _, Just _) -> Left "analyze: give --bars or --sections, not both"
       _ -> Right (Run (Analyze file AnalyzeOpts { optBars = bars, optSections = sections, optStems = value "--stems" flags }))
