@@ -97,6 +97,17 @@ scoreGroup = Group "NeoMusic score and views"
         Right _ -> failure
       shadow <- evalEither (readScore "fill = 0:2\nf fill = fill\nright: f fill")
       scoreLength (score shadow) === 2)
+  , ("per applies duration-preserving functions to written beat groups", withTests 1 $ property $ do
+      let readPart body = parseDocument (header ++ body) >>= flatten . score
+      result <- evalEither (readPart "right: per 2 pedal [0 1 2 3 4]")
+      explicit <- evalEither (readPart "right: pedal [0 1] pedal [2 3] pedal [4]")
+      result === explicit
+      custom <- evalEither (readPart "f #v x = gate v [x]\nright: per 2 f 1/2 [0 _:2 4]")
+      map (gate . event) (filter (not . null . pitches . event) (snd custom)) === [1/2,1/2]
+      case readPart "right: per 2 pedal [0 1:2]" of
+        Left err -> assert ("a note crosses beat 2 in right" `isInfixOf` err)
+        Right _ -> failure
+      assert (isLeft (readPart "right: per 2 stretch 2 [0 1]")))
   , ("parallel retrograde and fractional timing", withTests 1 $ property $ do
       doc <- evalEither (parseDocument (header++"right: rev [0 & 7:2]"))
       (_,es) <- evalEither (flatten (score doc))

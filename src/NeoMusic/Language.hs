@@ -47,7 +47,7 @@ data Arg = MusicArg Expr | NumberArg NumE deriving (Eq, Show)
 -- segments (written beats, shape).
 data ShapeE = SignalShape NumE | CycleShape [(NumE, ShapeE)] deriving (Eq, Show)
 data Expr = Notes [Int] | NoteE NumE | Ref Name [Arg] | SeqE [Expr] | ParE Expr Expr
-  | Fill NumE Expr | Scale NumE Expr | Trans NumE Expr | Repeat NumE Expr | Rev Expr | Inv Expr
+  | Per NumE Expr Expr | Fill NumE Expr | Scale NumE Expr | Trans NumE Expr | Repeat NumE Expr | Rev Expr | Inv Expr
   | Gate NumE Expr | Pedal Expr | TempoE ShapeE Expr | LyricsE [Lyric] Expr
   | PitchE NumE Expr | LevelE NumE Expr | PitchAcrossE NumE Expr | LevelAcrossE NumE Expr | GlideE NumE Expr
   | LagE NumE Expr | LagAcrossE NumE Expr
@@ -162,24 +162,34 @@ expression kinds numberNames = parallel
       base <- prefix <|> atom
       suffix base
     contextual word = if M.member word kinds then parserZero else keyword word
-    prefix = (contextual "fill" *> (Fill <$> numExpr <*> term))
-      <|> (keyword "stretch" *> (Scale <$> numExpr <*> term))
-      <|> (keyword "rev" *> (Rev <$> term))
-      <|> (keyword "inv" *> (Inv <$> term))
-      <|> (keyword "gate" *> (Gate <$> numExpr <*> term))
+    prefix = (contextual "per" *> (Per <$> numAtom <*> perFunction <*> term))
+      <|> (transform <*> term)
+      <|> (LyricsE <$> lyricString <*> term)
+    perFunction = ($ groupArg) <$> transform <|> do
+      ref <- ident
+      case reverse <$> M.lookup ref kinds of
+        Just (False : preceding) | and preceding -> do
+          args <- mapM argument (reverse preceding)
+          pure (Ref ref (args ++ [MusicArg groupArg]))
+        _ -> fail ("per needs a function ending in a music argument: " ++ ref)
+    groupArg = Ref "$group" []
+    transform = (contextual "fill" *> (Fill <$> numExpr))
+      <|> (keyword "stretch" *> (Scale <$> numExpr))
+      <|> (keyword "rev" *> pure Rev)
+      <|> (keyword "inv" *> pure Inv)
+      <|> (keyword "gate" *> (Gate <$> numExpr))
       -- lag b: sound b beats late (early if negative); lag across s: by s where each note starts
-      <|> (keyword "lag" *> ((keyword "across" *> (LagAcrossE <$> numExpr <*> term)) <|> (LagE <$> numExpr <*> term)))
-      <|> (keyword "pedal" *> (Pedal <$> term))
+      <|> (keyword "lag" *> ((keyword "across" *> (LagAcrossE <$> numExpr)) <|> (LagE <$> numExpr)))
+      <|> (keyword "pedal" *> pure Pedal)
       -- speed r: constant; speed a -> b: a ramp (rit. or accel.).
       -- speed r; speed a -> b (rit. or accel.); speed cycle {len:shape ...}.
-      <|> (keyword "speed" *> (TempoE <$> shapeP <*> term))
+      <|> (keyword "speed" *> (TempoE <$> shapeP))
       -- pitch/level s: per note; pitch/level across s: spanning the group.
-      <|> (keyword "pitch" *> ((keyword "across" *> (PitchAcrossE <$> numExpr <*> term)) <|> (PitchE <$> numExpr <*> term)))
-      <|> (keyword "level" *> ((keyword "across" *> (LevelAcrossE <$> numExpr <*> term)) <|> (LevelE <$> numExpr <*> term)))
-      <|> (keyword "strength" *> ((keyword "across" *> (StrengthAcrossE <$> numExpr <*> term)) <|> (StrengthE <$> numExpr <*> term)))
-      <|> (keyword "dynamics" *> keyword "across" *> (DynamicsAcrossE <$> numExpr <*> term))
-      <|> (keyword "glide" *> (GlideE <$> numExpr <*> term))
-      <|> (LyricsE <$> lyricString <*> term)
+      <|> (keyword "pitch" *> ((keyword "across" *> (PitchAcrossE <$> numExpr)) <|> (PitchE <$> numExpr)))
+      <|> (keyword "level" *> ((keyword "across" *> (LevelAcrossE <$> numExpr)) <|> (LevelE <$> numExpr)))
+      <|> (keyword "strength" *> ((keyword "across" *> (StrengthAcrossE <$> numExpr)) <|> (StrengthE <$> numExpr)))
+      <|> (keyword "dynamics" *> keyword "across" *> (DynamicsAcrossE <$> numExpr))
+      <|> (keyword "glide" *> (GlideE <$> numExpr))
     lyricString = lexeme (char '"' *> many (noneOf "\"\n") <* char '"') >>= either fail pure . parseLyrics
     atom = (Notes . pure <$> integer)
       <|> (symbol "_" >> pure (Notes []))
@@ -886,6 +896,50 @@ wholeNumber what r
 positiveNumber :: String -> Rational -> Either String Rational
 positiveNumber what r = if r > 0 then Right r else Left (what ++ " must be positive, not " ++ ratText r)
 
+-- Split on written beats. Preserve parallel voices and rests on both sides.
+splitGroup :: Name -> Rational -> Rational -> Score -> Either String (Score, Score)
+splitGroup part boundary = split
+  where
+    crosses what = Left ("per: " ++ what ++ " crosses beat " ++ ratText boundary ++ " in " ++ part)
+    split at s | at <= 0 = Right (Silence 0, s)
+               | at >= scoreLength s = Right (s, Silence 0)
+    split at (Silence d) = Right (Silence at, Silence (d - at))
+    split at (a :>>: b)
+      | at < scoreLength a = do
+          (x,y) <- split at a
+          pure (x,y :>>: b)
+      | otherwise = do
+          (x,y) <- split (at - scoreLength a) b
+          pure (a :>>: x,y)
+    split at (a :||: b) = do
+      (x,y) <- split at a
+      (u,v) <- split at b
+      pure (x :||: u, y :||: v)
+    split at (Line instrumentName es) = do
+      (x,y) <- events at es
+      pure (Line instrumentName x, Line instrumentName y)
+    split at (Tempo shape@(Ramp a b) s) | a == b = do
+      (x,y) <- split at s
+      pure (Tempo shape x, Tempo shape y)
+    split _ (Tempo _ _) = crosses "a tempo curve"
+    split at (Lyrics ls s) = do
+      (x,y) <- split at s
+      (_, notes) <- flatten x
+      let (left,right) = splitAt (length (filter (not . null . pitches . event) notes)) ls
+          attach [] music = music
+          attach wordsHere music = Lyrics wordsHere music
+      case right of
+        Hold : _ -> crosses "a lyric hold"
+        _ -> pure (attach left x, attach right y)
+    events _ [] = Right ([],[])
+    events at allEvents@(e:es)
+      | at == 0 = Right ([],allEvents)
+      | at >= dur e = do
+          (x,y) <- events (at - dur e) es
+          pure (e:x,y)
+      | null (pitches e) = Right ([e {dur = at}], e {dur = dur e - at}:es)
+      | otherwise = crosses "a note"
+
 evaluate :: Env -> Name -> Expr -> Either String Score
 evaluate env name expr = case expr of
   Notes xs -> pure (Line name (chord xs))
@@ -894,6 +948,21 @@ evaluate env name expr = case expr of
     pure (Line name (chord [x]))
   SeqE xs -> foldr (:>>:) (Silence 0) <$> mapM recur xs
   ParE a b -> (:||:) <$> recur a <*> recur b
+  Per k transform body -> do
+    width <- num k >>= positiveNumber "per interval"
+    input <- recur body
+    let apply chunk = do
+          output <- evaluate env {locals = M.insert "$group" (MusicV chunk) (locals env)} name transform
+          unless (scoreLength output == scoreLength chunk)
+            (Left ("per in " ++ name ++ ": function changed group length from " ++ ratText (scoreLength chunk)
+              ++ " to " ++ ratText (scoreLength output)))
+          pure output
+        groups start remaining
+          | scoreLength remaining <= width = apply remaining
+          | otherwise = do
+              (first, restOfScore) <- splitGroup name (start + width) width remaining
+              (:>>:) <$> apply first <*> groups (start + width) restOfScore
+    groups 0 input
   Fill k e -> do
     target <- num k
     when (target < 0) (Left "fill length must be nonnegative")
