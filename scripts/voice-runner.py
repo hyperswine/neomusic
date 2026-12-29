@@ -91,6 +91,7 @@ def canonical_phrase(phrase: dict) -> dict:
         "notes": [
             {
                 "kind": n["kind"],
+                **({"phones": n["phones"]} if "phones" in n else {}),
                 "word": n.get("word", ""),
                 "hyphen": bool(n.get("hyphen", False)),
                 "midi": int(n.get("midi", 0)),

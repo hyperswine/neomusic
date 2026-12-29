@@ -34,7 +34,7 @@ midi perf score = do
   let sounding e = not (null (pitches (event e))) && vel (event e) > 0
       anyCurved = any (\e -> sounding e && curvedEvent (event e)) es
       division = foldl lcm (if anyCurved then 64 else 1)
-        (map denominator (total : map fst unlagged ++ concat [[onset e,release e] | e <- es]))
+        (map denominator (total : map fst unlagged ++ [at | (_,_,at,_) <- spokenCues score] ++ concat [[onset e,release e] | e <- es]))
       ticks x = numerator (x * fromInteger division)
       lagOf e = fromInteger (round (lag (event e) * fromInteger division)) / fromInteger division
       end = maximum (total : [release e + lagOf e | e <- es])
@@ -47,7 +47,9 @@ midi perf score = do
   drums <- concat <$> mapM (percussionNotes lagOf tagged) names
   drumTracks <- if null drums then pure [] else (:[]) <$> makeDrumTrack ticks end (retrigger (sortOn noteOn drums))
   let tracks = pitchedTracks ++ drumTracks
-  conductor <- track (ticks end) [(ticks at, [0xff,0x51,3] ++ bytes3 micros) | (at, micros) <- changes]
+  let tempoEvents = [(ticks at, [0xff,0x51,3] ++ bytes3 micros) | (at, micros) <- changes]
+      cues = [(ticks at, textMeta 0x07 (name ++ ": " ++ text)) | (name,text,at,_) <- spokenCues score]
+  conductor <- track (ticks end) (sortOn fst (tempoEvents ++ cues))
   pure $ toLazyByteString (string8 "MThd" <> word32BE 6 <> word16BE 1
     <> word16BE (fromIntegral (length tracks+1)) <> word16BE (fromInteger division)
     <> conductor <> mconcat tracks)
@@ -216,8 +218,12 @@ track end events = do
       pure (at,(delta <> foldMap (word8 . fromIntegral) bytes):chunks)
 lyricMetaEvent :: String -> Bool -> [Int]
 lyricMetaEvent txt hyph =
-  let bs = utf8Bytes (txt ++ if hyph then "-" else "")
-  in [0xff, 0x05] ++ vlqBytes (fromIntegral (length bs)) ++ bs
+  textMeta 0x05 (txt ++ if hyph then "-" else "")
+
+textMeta :: Int -> String -> [Int]
+textMeta kind txt =
+  let bs = utf8Bytes txt
+  in [0xff, kind] ++ vlqBytes (fromIntegral (length bs)) ++ bs
 
 utf8Bytes :: String -> [Int]
 utf8Bytes = concatMap encodeChar

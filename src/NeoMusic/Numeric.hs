@@ -91,8 +91,10 @@ layout sections view score = do
   lanes <- map (fmap (map (\(e, ml) -> (visible view e, ml)))) <$> numericLanesWithLyrics score
   marks <- tempoMarks score
   let starts items = M.fromList (zip (scanl (+) 0 (map (dur . fst) items)) items)
-      columns = nub (sort (concatMap (M.keys . starts . snd) lanes ++ map fst marks ++ map fst sections))
+      speech = M.fromListWith (flip (\a b -> a ++ " / " ++ b)) [(at,name ++ ": " ++ text) | (name,text,at,_) <- spokenCues score]
+      columns = nub (sort (concatMap (M.keys . starts . snd) lanes ++ map fst marks ++ map fst sections ++ M.keys speech))
       markAt = M.fromList marks
+      speechRow = [("speech", map (fmap MarkCell . (`M.lookup` speech)) columns) | not (M.null speech)]
       sectionAt = M.fromListWith (flip (\a b -> a ++ " / " ++ b)) sections
       sectionRow = [("section", map (fmap MarkCell . (`M.lookup` sectionAt)) columns) | not (null sections)]
       tempoRow = [("tempo", map (fmap MarkCell . (`M.lookup` markAt)) columns) | not (null marks)]
@@ -102,7 +104,7 @@ layout sections view score = do
             lyCells = map ((\m -> m >>= snd >>= Just . LyricCell) . (`M.lookup` at)) columns
             hasLyrics = any (\c -> case c of Just _ -> True; Nothing -> False) lyCells
         in evRow : [("", lyCells) | hasLyrics]
-  pure (sectionRow ++ tempoRow ++ concatMap laneRows lanes)
+  pure (sectionRow ++ speechRow ++ tempoRow ++ concatMap laneRows lanes)
 
 -- | Tempo annotations by written beat, as source-like text: a shape where it
 -- starts, and where it ends "a tempo" (or "straight" after swing) unless an

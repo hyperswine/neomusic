@@ -150,6 +150,36 @@ class VoiceRunnerTests(unittest.TestCase):
         self.assertEqual(vr.lookup_word_phonemes(fake_g2p, "ahh"), ["AA1"])
         self.assertEqual(vr.lookup_word_phonemes(fake_g2p, "oh"), ["OW1"])
 
+    def test_resolved_phones_control_rendering_and_cache_identity(self):
+        phrase = sample_phrase()
+        note = phrase["notes"][0]
+        note.update(kind="syllable", word="read", phones=["R", "IY1", "D"])
+        first = vr.canonical_phrase(phrase)
+        meta = vr.phrase_to_soulx_meta(phrase, fake_g2p, index="pronounced")
+        self.assertIn("en_R-IY1-D", meta["phoneme"])
+        note["phones"] = ["R", "EH1", "D"]
+        self.assertNotEqual(first, vr.canonical_phrase(phrase))
+
+    def test_speech_cache_and_backend_diagnostics(self):
+        request = {"phrases": [{"id": "one", "text": "Ready."}]}
+        with tempfile.TemporaryDirectory() as folder:
+            def run():
+                return vr.speech_response(request, Path(folder), mock=True)["phrases"][0]
+            first = run()
+            self.assertFalse(first["cached"])
+            request["phrases"][0]["id"] = "two"
+            self.assertTrue(run()["cached"])
+            request["phrases"][0]["text"] = "Wait."
+            self.assertNotEqual(first["hash"], run()["hash"])
+            with patch.dict(vr.os.environ, {"NEOMUSIC_SPEAKER": "another voice"}):
+                self.assertFalse(run()["cached"])
+            with patch.dict(vr.os.environ, {"NEOMUSIC_SPEECH_BACKEND": "espeak-ng"}), patch.object(vr.shutil, "which", return_value=None):
+                with self.assertRaisesRegex(SystemExit, "backend espeak-ng is missing"):
+                    vr.speech_response(request, Path(folder))
+            with patch.dict(vr.os.environ, {"NEOMUSIC_SPEECH_BACKEND": "say", "NEOMUSIC_SPEAKER": "absent"}), patch.object(vr.shutil, "which", return_value=vr.sys.executable), patch.object(vr.platform, "platform", return_value="fixture OS"), patch.object(vr.subprocess, "run", return_value=type("Result", (), {"stdout": "Installed  en_US"})()):
+                with self.assertRaisesRegex(SystemExit, "voice 'absent' is unavailable"):
+                    vr.speech_response(request, Path(folder))
+
     def test_hyphenated_syllable_splitting(self):
         # Consonants between vowels go to the later syllable.
         self.assertEqual(

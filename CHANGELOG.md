@@ -6,6 +6,15 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 
 ## Unreleased
 
+- Exact phrase padding and beat-group transformations (#53, #54). Existing bindings
+  named `fill` and `per` retain precedence.
+- Named forms (#55) with duration checks, repeated section occurrences, whole-part
+  transforms, sheet and staff rehearsal marks, and named analysis windows.
+- Opt-in dictionary pronunciation (#56) with pinned phones shared by score checking
+  and singing, explicit manual splits and single-note words.
+- Timed spoken cues (#51) with natural voice playback, tempo-aware overrun checks,
+  instrument routing, cue annotations, and independent speech caching.
+
 - **Documentation:** [architecture review](docs/2026-12-28-NEOMUSIC-ARCHITECTURE-REVIEW.md) (#49). Records remaining design edges and suggested regression tests; no runtime or API changes.
 
 ## 1.0.4.0

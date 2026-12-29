@@ -115,7 +115,8 @@ engraveWith options perf view score = do
               ++ "  }\n"
       -- Tempo marks live on a spacer line between the staves, so they never
       -- split the notes; LilyPond prints them above the system.
-      rehearsal = [(at, "\\mark \\markup \\box " ++ show title) | (title,at,_) <- sectionSpans view]
+      rehearsal = sortOn fst $ [(at, "\\mark \\markup \\box " ++ show title) | (title,at,_) <- sectionSpans view]
+        ++ [(at, "\\mark \\markup " ++ show (part ++ ": " ++ text)) | (part,text,at,_) <- spokenCues score]
       tempoLine = if null marks then "" else "  \\new Dynamics { " ++ spacers 0 marks ++ "}\n"
       spacers at [] = spacer (total - at)
       spacers at ((t, mark) : more) = spacer (t - at) ++ mark ++ " " ++ spacers t more

@@ -135,6 +135,8 @@ scoreGroup = Group "NeoMusic score and views"
         Pronounced "window" 2 2 ["N","D","OW0"],Hold]
       parseDictionaryLyrics "win-dow" === parseLyrics "win-dow"
       parseDictionaryLyrics "=fire" === Right [Pronounced "fire" 1 1 ["F","AY1","ER0"]]
+      one <- evalEither (checkDocument (header ++ "right: syllabify \"=fire\" [0]"))
+      fst one === 1
       parseDictionaryLyrics "mmm" === Right [Pronounced "mmm" 1 1 ["M"]]
       (_, warnings) <- evalEither (checkDocumentWithWarnings (header ++ "right: syllabify \"flibzorg\" [0]"))
       assert (any ("unknown dictionary word" `isInfixOf`) warnings)

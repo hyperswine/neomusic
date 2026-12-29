@@ -279,7 +279,7 @@ takeWord :: String -> String
 takeWord = takeWhile (not . isSpace) . dropWhile isSpace
 
 isBinding :: String -> Bool
-isBinding s = '=' `elem` s && takeWord s `notElem` ["instrument", "sound"]
+isBinding s = '=' `elem` takeWhile (\c -> c /= ':' && c /= '"') s && takeWord s `notElem` ["instrument", "sound"]
 
 -- Sounds --------------------------------------------------------------------
 
