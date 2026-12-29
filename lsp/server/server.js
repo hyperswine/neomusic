@@ -7,6 +7,7 @@ const path = require('path');
 const { execFile } = require('child_process');
 const { fileURLToPath } = require('url');
 const {
+  DiagnosticSeverity,
   TOKEN_TYPES,
   TOKEN_MODIFIERS,
   analyzeDocument,
@@ -167,13 +168,15 @@ function runCliCheck(uri, entry) {
     try { fs.unlinkSync(tmpFile); } catch (_) {}
     const current = documents.get(uri);
     if (!current || current.version !== versionAtStart) return;
-    if (!err) {
-      // Compiler accepted the file: keep only static warnings if any
-      publishDiagnostics(uri, current.analysis.diagnostics);
-      return;
-    }
-    if (err.code === 'ENOENT' || err.killed) return; // binary missing or timed out
-    const cliDiags = parseCliDiagnostics(stderr || err.message, current.text);
+    if (err && (err.code === 'ENOENT' || err.killed)) return;
+    const cliDiags = err
+      ? parseCliDiagnostics(stderr || err.message, current.text)
+      : stderr.split(/\r?\n/).filter((line) => line.startsWith('warning: ')).map((line) => ({
+          range: { start: { line: 0, character: 0 }, end: { line: 0, character: 0 } },
+          severity: DiagnosticSeverity.Warning,
+          source: 'neomusic check',
+          message: line.slice('warning: '.length),
+        }));
     // Merge static diagnostics + CLI diagnostics (dedupe by line + message prefix)
     const merged = [...current.analysis.diagnostics];
     for (const d of cliDiags) {

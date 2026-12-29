@@ -328,6 +328,17 @@ function testLspStdioRoundTrip() {
         `Expected neomusic check tempo conflict diagnostic, got: ${JSON.stringify(badDiags)}`
       );
 
+      const lyricUri = 'file:///tmp/neomusic-lsp-dictionary.neomusic';
+      send({
+        jsonrpc: '2.0',
+        method: 'textDocument/didOpen',
+        params: { textDocument: { uri: lyricUri, languageId: 'neomusic', version: 1,
+          text: 'instrument lead = sine\nlead: syllabify "flibzorg" [0]' } },
+      });
+      await new Promise((r) => setTimeout(r, 1200));
+      assert.ok((publishedDiags.get(lyricUri) || []).some((d) =>
+        d.severity === 2 && d.message.includes('unknown dictionary word "flibzorg"')));
+
       await request('shutdown', null);
       send({ jsonrpc: '2.0', method: 'exit', params: null });
       console.log('✓ LSP stdio JSON-RPC round-trip tests passed');
