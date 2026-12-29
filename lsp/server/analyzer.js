@@ -317,6 +317,7 @@ function parseStatements(text) {
   const rawLines = text.split(/\r?\n/);
   const allLineTokens = rawLines.map((line, idx) => tokenizeLine(line, idx));
   const statements = [];
+  let sectionIndent = null;
 
   for (let i = 0; i < rawLines.length; i++) {
     const raw = rawLines[i];
@@ -325,7 +326,12 @@ function parseStatements(text) {
     if (codeTokens.length === 0) continue;
 
     const startsIndented = /^[ \t]/.test(raw);
-    if (startsIndented && statements.length > 0) {
+    if (!startsIndented) {
+      sectionIndent = codeTokens[0].text === 'section' && codeTokens.length === 2 && codeTokens[1].kind === 'ident' ? -1 : null;
+    } else if (sectionIndent === -1) {
+      sectionIndent = codeTokens[0].start;
+    }
+    if (startsIndented && statements.length > 0 && codeTokens[0].start !== sectionIndent) {
       const prev = statements[statements.length - 1];
       prev.tokens.push(...codeTokens);
       prev.endLine = i;
@@ -469,12 +475,27 @@ function analyzeDocument(text, uri, options = {}) {
 
   // Pass 1: classify statements & collect declarations
   const classified = [];
+  const sectionNames = new Map(statements.filter(({tokens}) =>
+    tokens.length === 2 && tokens[0].text === 'section' && tokens[1].kind === 'ident'
+  ).map(({tokens}) => [tokens[1].text, tokens[1]]));
 
   for (const stmt of statements) {
     const toks = stmt.tokens;
     const first = toks[0];
     if (!first) continue;
 
+    if (sectionNames.size && first.text === 'form' && toks[1]?.text === ':') {
+      classified.push({kind: 'form', stmt});
+      continue;
+    }
+    if (first.text === 'section' && toks.length === 2 && sectionNames.has(toks[1].text)) {
+      classified.push({kind: 'section', stmt});
+      continue;
+    }
+    if (sectionNames.size && first.text === 'wrap' && toks[2]?.text === ':') {
+      classified.push({kind: 'wrapper', info: {name: toks[1].text, tok: toks[1]}, stmt});
+      continue;
+    }
     // Singleton headers: tempo, tuning, meter, key, reverb, master
     if (
       first.kind === 'ident' &&
@@ -917,7 +938,20 @@ function analyzeDocument(text, uri, options = {}) {
       continue;
     }
 
-    if (item.kind === 'binding' || item.kind === 'part') {
+    if (item.kind === 'form' || item.kind === 'section') {
+      pushSem(toks[0], 'keyword', 0);
+      for (const tok of toks.slice(item.kind === 'form' ? 2 : 1)) {
+        const definition = sectionNames.get(tok.text);
+        pushSem(tok, 'variable', item.kind === 'section' ? MOD_DECL : 0);
+        if (definition) addRef(tok, `**section \`${tok.text}\`**`, {
+          uri, range: makeRange(definition.line, definition.start, definition.end)
+        });
+        else diagnostics.push({range: makeRange(tok.line, tok.start, tok.end),
+          severity: DiagnosticSeverity.Error, source: 'neomusic', message: `Unknown section: ${tok.text}.`});
+      }
+      continue;
+    }
+    if (item.kind === 'binding' || item.kind === 'part' || item.kind === 'wrapper') {
       let exprStartIdx = 0;
       const localParams = new Map();
 
@@ -954,8 +988,12 @@ function analyzeDocument(text, uri, options = {}) {
             message: `Unknown instrument: ${info.name}.`,
           });
         }
-        pushSem(toks[1], 'operator', 0);
-        exprStartIdx = 2;
+        pushSem(toks[item.kind === 'wrapper' ? 2 : 1], 'operator', 0);
+        exprStartIdx = item.kind === 'wrapper' ? 3 : 2;
+        if (item.kind === 'wrapper') {
+          pushSem(toks[0], 'keyword', 0);
+          localParams.set('sectionMusic', {tok: toks[0], isNumber: false});
+        }
       }
 
       // Walk expression tokens
