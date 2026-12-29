@@ -83,6 +83,20 @@ scoreGroup = Group "NeoMusic score and views"
       scaled <- evalEither (parseDocument (header++"right: vel 0.5 [0 2]*2:1/2 & stretch 2 [7 - 1]\n"))
       (d,_) <- evalEither (flatten (score scaled))
       d === 2)
+  , ("fill uses exact beats and preserves existing names", withTests 1 $ property $ do
+      let readScore line = parseDocument (header ++ line)
+      doc <- evalEither (readScore "right: fill 5/2 [0 & 7:2] 3")
+      (beats, es) <- evalEither (flatten (score doc))
+      beats === 7/2
+      map onset es === [0,0,5/2]
+      exact <- evalEither (readScore "right: fill 1 [0]")
+      plain <- evalEither (readScore "right: 0")
+      flatten (score exact) === flatten (score plain)
+      case readScore "right: fill 1 [0:3/2]" of
+        Left err -> assert ("phrase is 3/2 beats, requested 1" `isInfixOf` err)
+        Right _ -> failure
+      shadow <- evalEither (readScore "fill = 0:2\nf fill = fill\nright: f fill")
+      scoreLength (score shadow) === 2)
   , ("parallel retrograde and fractional timing", withTests 1 $ property $ do
       doc <- evalEither (parseDocument (header++"right: rev [0 & 7:2]"))
       (_,es) <- evalEither (flatten (score doc))

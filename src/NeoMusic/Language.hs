@@ -47,7 +47,7 @@ data Arg = MusicArg Expr | NumberArg NumE deriving (Eq, Show)
 -- segments (written beats, shape).
 data ShapeE = SignalShape NumE | CycleShape [(NumE, ShapeE)] deriving (Eq, Show)
 data Expr = Notes [Int] | NoteE NumE | Ref Name [Arg] | SeqE [Expr] | ParE Expr Expr
-  | Scale NumE Expr | Trans NumE Expr | Repeat NumE Expr | Rev Expr | Inv Expr
+  | Fill NumE Expr | Scale NumE Expr | Trans NumE Expr | Repeat NumE Expr | Rev Expr | Inv Expr
   | Gate NumE Expr | Pedal Expr | TempoE ShapeE Expr | LyricsE [Lyric] Expr
   | PitchE NumE Expr | LevelE NumE Expr | PitchAcrossE NumE Expr | LevelAcrossE NumE Expr | GlideE NumE Expr
   | LagE NumE Expr | LagAcrossE NumE Expr
@@ -161,7 +161,9 @@ expression kinds numberNames = parallel
     term = do
       base <- prefix <|> atom
       suffix base
-    prefix = (keyword "stretch" *> (Scale <$> numExpr <*> term))
+    contextual word = if M.member word kinds then parserZero else keyword word
+    prefix = (contextual "fill" *> (Fill <$> numExpr <*> term))
+      <|> (keyword "stretch" *> (Scale <$> numExpr <*> term))
       <|> (keyword "rev" *> (Rev <$> term))
       <|> (keyword "inv" *> (Inv <$> term))
       <|> (keyword "gate" *> (Gate <$> numExpr <*> term))
@@ -625,7 +627,7 @@ parseDefinitions fromPrelude outer ls = do
   unless (length names == length (nub names)) (Left "duplicate binding")
   let kinds = M.union (M.fromList [(name, map isNumberParam ps) | (name, ps) <- signatures]) outer
   definitions <- mapM (\((i,s),(name,ps)) -> do
-      let local = foldr (M.delete . paramName) kinds ps
+      let local = foldr (\p -> M.insert (paramName p) []) kinds ps
           numberNames = [p | NumberParam p <- ps]
       expr <- runLine i (expression local numberNames) (drop 1 (dropWhile (/='=') s))
       pure (name, Definition ps expr fromPrelude)) (zip bindings signatures)
@@ -892,6 +894,15 @@ evaluate env name expr = case expr of
     pure (Line name (chord [x]))
   SeqE xs -> foldr (:>>:) (Silence 0) <$> mapM recur xs
   ParE a b -> (:||:) <$> recur a <*> recur b
+  Fill k e -> do
+    target <- num k
+    when (target < 0) (Left "fill length must be nonnegative")
+    body <- recur e
+    let actual = scoreLength body
+    case compare actual target of
+      GT -> Left ("fill: phrase is " ++ ratText actual ++ " beats, requested " ++ ratText target)
+      EQ -> pure body
+      LT -> pure (body :>>: Silence (target - actual))
   Scale k e -> do k' <- num k >>= positiveNumber "a duration factor"; scaleScore k' <$> recur e
   Trans k e -> do k' <- num k >>= wholeNumber "a transposition"; mapPhrases (transpose k') <$> recur e
   Repeat k e -> do
