@@ -1,6 +1,6 @@
 # Score authoring and timed speech
 
-Implementation preferences from the December 29 review of [#53](https://github.com/hyperswine/neomusic/issues/53), [#54](https://github.com/hyperswine/neomusic/issues/54), [#55](https://github.com/hyperswine/neomusic/issues/55), [#56](https://github.com/hyperswine/neomusic/issues/56) and [#51](https://github.com/hyperswine/neomusic/issues/51). The baseline is 1.0.4.0 at aa57b99. These are proposed changes. Existing 1.x scores must retain their meaning.
+Implementation preferences from the December 29 review of [#53](https://github.com/hyperswine/neomusic/issues/53), [#54](https://github.com/hyperswine/neomusic/issues/54), [#55](https://github.com/hyperswine/neomusic/issues/55), [#56](https://github.com/hyperswine/neomusic/issues/56) and [#51](https://github.com/hyperswine/neomusic/issues/51). The baseline is 1.0.4.0 at aa57b99. The review required existing 1.x scores to retain their meaning.
 
 ## Phrase length (#53)
 
@@ -43,3 +43,37 @@ Use small original fixtures for new behavior. Cover the parser, evaluator, affec
 - Offset conductor expressions by the preceding sections' exact beat lengths.
   Collect the start, end and name of each occurrence for rehearsal marks and
   analysis. Repeated occurrences retain the same section name.
+
+## Implementation and verification
+
+The five features are implemented on `feature/score-authoring`. The language
+reference documents their syntax and the precedence of existing user bindings.
+The package version is 1.0.5.0 for the additive public interface.
+
+- `fill` pads to an exact written duration. `per` accepts a short final group and
+  verifies the duration of each transformed group. It reports a cut through a
+  note, spoken cue, continuing lyric hold or nonconstant tempo curve.
+- Named sections expand before a whole-part wrapper runs. Tests compare a
+  repeated section, a silent part and conductor changes with their hand-expanded
+  equivalent. Numeric, staff and analysis views retain the form.
+- Dictionary groups use the pinned first CMUdict pronunciation and pass its
+  phonemes per note to the singer. Explicit hyphens, standalone and attached
+  holds, forced single-note words and unknown-word warnings have regression
+  coverage. Ordinary lyric groups retain their existing diagnostics.
+- Speech uses the tempo map at both ends of the cue. A 0.25-second recording
+  overruns a half-beat cue whose tempo doubles midway at 120 BPM. The tested
+  diagnostic reports 0.1875 seconds available. The mock runner also covers
+  cache reuse, voice and text changes, and missing backend diagnostics.
+
+The macOS speech backend rendered the spoken example on the M1 mini through the
+CLI. The output had 199,112 stereo frames at 44.1 kHz, with a nonzero peak.
+Physical playback, Linux espeak-ng and singing through the real SoulX model were
+not exercised in this verification.
+
+The full repository CI sequence passed on the mini at implementation commit
+`c6cd4bd` (GHC 9.8.2). It covered the Haskell suite, Python suites, example
+pieces, CLI contracts, mock sample and singer workflows, FLAC rendering, release
+comparison and the editor JSON-RPC suite. One optional Python test was skipped.
+The release gate compared against v1.0.4.0 and reported 20 additions, zero
+removals and zero changes. The editor checked 45 score files with zero static
+errors and verified the dictionary warning over JSON-RPC.

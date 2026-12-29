@@ -315,7 +315,7 @@ error in a header names its line.
 | group | `[ ... ]` | brackets group; they also make function-argument scope explicit. |
 | transpose | `[x] + 5`, `[x] - 2` | add steps (a minus followed by a space subtracts). |
 | repeat | `[x]*4` | repeat a whole number of times (0 allowed). |
-| `per d f` | `per 4 pedal [x]` | Apply a duration-preserving transform every `d` written beats, including a short final group. Notes, lyric holds and nonconstant tempo curves cannot cross a cut. A score function may take numeric arguments before its final music argument. A local `per` name takes precedence. |
+| `per d f` | `per 4 pedal [x]` | Apply a duration-preserving transform every `d` written beats, including a short final group. Notes, spoken cues, continuing lyric holds and nonconstant tempo curves cannot cross a cut. A score function may take numeric arguments before its final music argument. A local `per` name takes precedence. |
 | `fill d` | `fill 4 [0:3/2]` | Append silence up to exactly `d` beats. An overlong phrase is an error. A binding or parameter named `fill` takes precedence. |
 | `stretch d` | `stretch 2 [x]` | scale durations (and lags) by `d`; articulation is kept because gates are ratios. |
 | `rev` | `rev [x]` | reverse order, durations and strengths, and play each note's own curves backwards; `rev [rev [x]]` is `x`. |
@@ -757,8 +757,8 @@ Each unhyphenated word takes one note per vowel nucleus in the first CMUdict 0.7
 pronunciation. The word and the exact phoneme group for each note travel with the
 score. Manual hyphens override the lookup; a leading equals sign (for example
 `=fire`) puts the whole word on one note. Underscores extend the preceding note’s
-syllable. Fillers keep one note. An unknown word takes one note and plain
-`neomusic check` warns about the fallback. Ordinary quoted lyrics keep their
+syllable. Fillers keep one note. An unknown word takes one note and both
+`neomusic check` modes warn about the fallback. Ordinary quoted lyrics keep their
 original interpretation. The embedded dictionary and its distribution notice
 are in `assets/dictionary/`.
 

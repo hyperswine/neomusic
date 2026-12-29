@@ -15,7 +15,7 @@ a unique pronunciation, 6830 words have two pronunciations, and 839 words have
 three or more pronunciations.  Many of these are fast-speech variants.
 
 Phonemes: There are 39 phonemes, as shown below:
-    
+
     Phoneme Example Translation    Phoneme Example Translation
     ------- ------- -----------    ------- ------- -----------
     AA      odd     AA D           AE      at      AE T
@@ -73,4 +73,3 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
