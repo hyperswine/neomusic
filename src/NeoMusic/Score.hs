@@ -28,6 +28,7 @@ type Name = String
 -- | One syllable or melisma hold attached to a pitched note.
 data Lyric
   = Syllable String Bool  -- ^ text, and True when hyphen-joined to the next syllable
+  | ManualSyllable String Bool -- ^ handwritten split in a dictionary group
   | Pronounced String Int Int [String] -- ^ word, one-based syllable, total, resolved phones
   | UnknownWord String     -- ^ dictionary mode: one syllable, runtime pronunciation fallback
   | Hold                  -- ^ @_@: holds the previous syllable onto one more pitched note
@@ -37,6 +38,7 @@ data Lyric
 -- hyphenation: print the word at its first note and a continuation dot after it.
 lyricLabel :: Lyric -> Maybe (String,Bool)
 lyricLabel (Syllable word more) = Just (word,more)
+lyricLabel (ManualSyllable word more) = Just (word,more)
 lyricLabel (Pronounced word idx _ _) = Just (if idx == 1 then word else "·", False)
 lyricLabel (UnknownWord word) = Just (word,False)
 lyricLabel Hold = Nothing
@@ -46,9 +48,11 @@ parseDictionaryLyrics input = do
   _ <- parseLyrics input
   concat <$> mapM resolve (words input)
   where
+    manualToken (Syllable word joined) = ManualSyllable word joined
+    manualToken token = token
     resolve raw
       | all (== '_') raw = Right (replicate (length raw) Hold)
-      | '-' `elem` raw = parseLyrics raw
+      | '-' `elem` raw = map manualToken <$> parseLyrics raw
       | otherwise = do
           let (token,holds) = break (== '_') raw
               (single,word) = case token of
@@ -613,16 +617,22 @@ flattenLyricsAt meterBeats = go
       unless (k == nNotes)
         (Left (loc ++ ": " ++ show k ++ " syllables and holds for " ++ show nNotes ++ " notes" ++ counts ls))
       pure (d, attach ls es)
-    counts ls = "; words: " ++ intercalate ", " (wordCounts ls)
+    counts ls
+      | any dictionaryToken ls = "; words: " ++ intercalate ", " (wordCounts ls)
+      | otherwise = ""
+    dictionaryToken (Syllable _ _) = False
+    dictionaryToken Hold = False
+    dictionaryToken _ = True
     wordCounts [] = []
     wordCounts (Pronounced word 1 count _ : rest) =
       (word ++ "=" ++ show count) : wordCounts rest
     wordCounts (Pronounced {} : rest) = wordCounts rest
     wordCounts (UnknownWord word : rest) = (word ++ "=1 (unknown)") : wordCounts rest
     wordCounts (Hold : rest) = "_=1 hold" : wordCounts rest
+    wordCounts (ManualSyllable word joined : rest) = manual [word] 0 joined rest
     wordCounts (Syllable word joined : rest) = manual [word] 0 joined rest
     manual parts holds True (Hold : rest) = manual parts (holds + 1) True rest
-    manual parts holds True (Syllable part more : rest) = manual (part:parts) holds more rest
+    manual parts holds True (ManualSyllable part more : rest) = manual (part:parts) holds more rest
     manual parts holds _ rest =
       (intercalate "-" (reverse parts) ++ "=" ++ show (length parts))
       : replicate holds "_=1 hold" ++ wordCounts rest

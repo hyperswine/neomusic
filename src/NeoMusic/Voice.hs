@@ -624,6 +624,7 @@ buildVoicePhrase pid reference begin end ns = VoicePhrase
     go t [] = gap t end
     go t (VocalNote _ lyric key s : more) =
       let note = case lyric of
+            ManualSyllable w hyph -> VoiceNote VoiceSyllable w hyph key (slotLength s)
             Syllable w hyph -> VoiceNote VoiceSyllable w hyph key (slotLength s)
             Pronounced word _ _ phones -> VoiceNote (VoicePhones phones) word False key (slotLength s)
             UnknownWord word -> VoiceNote VoiceSyllable word False key (slotLength s)

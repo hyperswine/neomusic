@@ -138,7 +138,7 @@ scoreGroup = Group "NeoMusic score and views"
       case checkDocument (header ++ "right: syllabify \"win-dow\" [0]") of
         Left err -> assert ("win-dow=2" `isInfixOf` err)
         Right _ -> failure
-      parseDictionaryLyrics "win-dow" === parseLyrics "win-dow"
+      fmap (map lyricLabel) (parseDictionaryLyrics "win-dow") === fmap (map lyricLabel) (parseLyrics "win-dow")
       parseDictionaryLyrics "=fire" === Right [Pronounced "fire" 1 1 ["F","AY1","ER0"]]
       one <- evalEither (checkDocument (header ++ "right: syllabify \"=fire\" [0]"))
       fst one === 1
