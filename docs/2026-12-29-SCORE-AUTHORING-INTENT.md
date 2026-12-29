@@ -25,3 +25,21 @@ Treat spoken lines as a separate feature. A phrase has a scored time span and na
 ## Verification
 
 Use small original fixtures for new behavior. Cover the parser, evaluator, affected exports, language reference and editor. Compare the existing score fixtures and release contract against the baseline. Report backend-independent checks and any real backend integration run separately.
+
+### Section semantics selected for implementation
+
+- A section header begins at the left margin. Its indented part lines use the
+  existing expression grammar. A deeper indent continues the preceding part.
+  Existing scores without section declarations keep their current line folding.
+- A score with sections supplies one form. Expand section occurrences in the
+  written order. Every explicitly present part, including the conductor, must
+  fill its section. For an omitted part, insert silence of the measured length.
+  Evaluate all declared sections, including unused ones, so errors name the
+  offending section and part.
+- Sectioned scores use section part lines exclusively. A separate whole-part
+  wrapper can apply an ordinary score function to the assembled line after all
+  occurrences and rests have been joined. This gives humanization one continuous
+  input and lets an author choose section-local humanization explicitly.
+- Offset conductor expressions by the preceding sections' exact beat lengths.
+  Collect the start, end and name of each occurrence for rehearsal marks and
+  analysis. Repeated occurrences retain the same section name.
