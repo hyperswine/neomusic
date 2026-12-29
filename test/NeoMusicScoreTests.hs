@@ -130,6 +130,19 @@ scoreGroup = Group "NeoMusic score and views"
       assert (isLeft (parseDocument (setup ++ "section bad\n  right: 0\n  left: 1 2\nform: bad")))
       assert (isLeft (parseDocument (setup ++ intro ++ "form: missing")))
       assert (isLeft (parseDocument (setup ++ intro ++ "right: 0\nform: intro"))))
+  , ("dictionary lyrics retain chosen phones without loading a singer", withTests 1 $ property $ do
+      parseDictionaryLyrics "window_" === Right [Pronounced "window" 1 2 ["W","IH1"],
+        Pronounced "window" 2 2 ["N","D","OW0"],Hold]
+      parseDictionaryLyrics "win-dow" === parseLyrics "win-dow"
+      parseDictionaryLyrics "=fire" === Right [Pronounced "fire" 1 1 ["F","AY1","ER0"]]
+      parseDictionaryLyrics "mmm" === Right [Pronounced "mmm" 1 1 ["M"]]
+      (_, warnings) <- evalEither (checkDocumentWithWarnings (header ++ "right: syllabify \"flibzorg\" [0]"))
+      assert (any ("unknown dictionary word" `isInfixOf`) warnings)
+      case checkDocument (header ++ "right: syllabify \"every window\" [0]") of
+        Left err -> assert ("every=3, window=2" `isInfixOf` err)
+        Right _ -> failure
+      legacy <- evalEither (checkDocument (header ++ "right: \"window\" [0]"))
+      fst legacy === 1)
   , ("parallel retrograde and fractional timing", withTests 1 $ property $ do
       doc <- evalEither (parseDocument (header++"right: rev [0 & 7:2]"))
       (_,es) <- evalEither (flatten (score doc))

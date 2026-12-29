@@ -124,8 +124,8 @@ midi perf score = do
           thd (_, _, x) = x
           resets = [(ticks (noteOff n), 1, [0xe0+channel, 0, 64]), (ticks (noteOff n), 1, [0xb0+channel, 11, 127])]
       in dedupe bendsAt ++ (if varyingLevel n == Const 1 then [] else dedupe exprAt) ++ resets
-    lyricEvent ticks n = case noteLyric n of
-      Just (Syllable txt hyph) -> [(ticks (noteOn n), 2 :: Int, lyricMetaEvent txt hyph)]
+    lyricEvent ticks n = case noteLyric n >>= lyricLabel of
+      Just (txt,hyph) -> [(ticks (noteOn n), 2 :: Int, lyricMetaEvent txt hyph)]
       _ -> []
     convert lagOf i (e, c, ml) = do
       ps <- mapM (midiPitch (tuning i)) (pitches (event e))

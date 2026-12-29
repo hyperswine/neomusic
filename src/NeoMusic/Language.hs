@@ -6,7 +6,7 @@
 -- document; a document's own definitions shadow it. See docs/2026-10-13-NEOMUSIC-PRELUDE.md.
 module NeoMusic.Language
   ( Document(..), SheetView(..), sectionSpans, Staff(..), Assets(..), noAssets
-  , parseDocument, parseDocumentWith, parseDocumentWithVoices, checkDocument, documentAssets, documentVoices, loadDocument, loadViewDocument, checkAssets
+  , parseDocument, parseDocumentWith, parseDocumentWithVoices, checkDocument, documentAssets, documentVoices, loadDocument, loadViewDocument, checkDocumentWithWarnings, checkAssets
   , parseSounds, parseSoundsWith, parseSoundsWithVoices, prettyScore, pitchNumber ) where
 
 import qualified Control.Exception as E
@@ -171,7 +171,8 @@ expression kinds numberNames = parallel
     contextual word = if M.member word kinds then parserZero else keyword word
     prefix = (contextual "per" *> (Per <$> numAtom <*> perFunction <*> term))
       <|> (transform <*> term)
-      <|> (LyricsE <$> lyricString <*> term)
+      <|> (contextual "syllabify" *> (LyricsE <$> lyricString parseDictionaryLyrics <*> term))
+      <|> (LyricsE <$> lyricString parseLyrics <*> term)
     perFunction = ($ groupArg) <$> transform <|> do
       ref <- ident
       case reverse <$> M.lookup ref kinds of
@@ -197,7 +198,7 @@ expression kinds numberNames = parallel
       <|> (keyword "strength" *> ((keyword "across" *> (StrengthAcrossE <$> numExpr)) <|> (StrengthE <$> numExpr)))
       <|> (keyword "dynamics" *> keyword "across" *> (DynamicsAcrossE <$> numExpr))
       <|> (keyword "glide" *> (GlideE <$> numExpr))
-    lyricString = lexeme (char '"' *> many (noneOf "\"\n") <* char '"') >>= either fail pure . parseLyrics
+    lyricString parseWords = lexeme (char '"' *> many (noneOf "\"\n") <* char '"') >>= either fail pure . parseWords
     atom = (Notes . pure <$> integer)
       <|> (symbol "_" >> pure (Notes []))
       <|> between (symbol "(") (symbol ")") (Notes <$> many integer)
@@ -673,6 +674,15 @@ checkDocument :: String -> Either String (Int, Double)
 checkDocument input = do
   doc <- parseDocumentFrom Deferred input
   scoreSummary (performance doc) (score doc)
+
+-- | Keep unknown dictionary words visible even when the one-note fallback fits.
+checkDocumentWithWarnings :: String -> Either String ((Int,Double), [String])
+checkDocumentWithWarnings input = do
+  doc <- parseDocumentFrom Deferred input
+  summary <- scoreSummary (performance doc) (score doc)
+  (_,events) <- flattenLyrics (score doc)
+  let unknown = nub [word | (_,Just (UnknownWord word)) <- events]
+  pure (summary,["unknown dictionary word " ++ show word ++ ": using one syllable" | word <- unknown])
 
 type SourceRow = (Int, String)
 

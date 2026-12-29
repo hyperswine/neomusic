@@ -79,9 +79,9 @@ numericLanesWithLyrics score = do
 data Cell = EventCell Event | MarkCell String | LyricCell Lyric
 
 lyricText :: Lyric -> String
-lyricText (Syllable t True) = t ++ "-"
-lyricText (Syllable t False) = t
-lyricText Hold = "_"
+lyricText lyric = case lyricLabel lyric of
+  Just (text,more) -> text ++ if more then "-" else ""
+  Nothing -> "_"
 
 -- | One column per distinct onset across all lanes, plus every tempo change's
 -- start and end; a lane has a cell in a column only if something starts there.

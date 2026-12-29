@@ -10,12 +10,13 @@ author:         Jasen Qin
 maintainer:     jasen.qin33@gmail.com
 copyright:      2026 Jasen Qin (hyperswine)
 license:        MIT
-license-file:   LICENSE
+license-files:  LICENSE, assets/dictionary/CMUDICT-NOTICE
 build-type:     Simple
 tested-with:    GHC ==9.8.2 || ==9.10.3 || ==9.12.4 || ==9.14.2
 extra-doc-files: CHANGELOG.md
 extra-source-files:
     README.md
+    assets/dictionary/english.dict
     docs/*.md
     examples/neomusic/*.neomusic
     examples/neomusic/acoustic/*.sfz
@@ -91,6 +92,7 @@ library
   -- as a Haskell value someone could depend on.
   other-modules:
         NeoMusic.Chords
+      , NeoMusic.Pronunciation
       , NeoMusic.Prelude
       , NeoMusic.VoiceFolder
 

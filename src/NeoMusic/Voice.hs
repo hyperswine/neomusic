@@ -37,7 +37,7 @@ import Text.Parsec hiding (Line)
 import Text.Parsec.String (Parser)
 
 -- | Role of a note inside a sung phrase (SoulX-Singer note types 1, 2, 3).
-data VoiceNoteKind = VoiceRest | VoiceSyllable | VoiceHold
+data VoiceNoteKind = VoiceRest | VoiceSyllable | VoiceHold | VoicePhones [String]
   deriving (Eq, Show)
 
 -- | One note in a sung phrase, timed in performed seconds.
@@ -145,13 +145,13 @@ encodeVoicePhrase p =
 
 encodeVoiceNote :: VoiceNote -> String
 encodeVoiceNote note =
-  jsonObj
-    [ ("kind", jsonStr (case vnKind note of VoiceRest -> "rest"; VoiceSyllable -> "syllable"; VoiceHold -> "hold"))
+  jsonObj $
+    [ ("kind", jsonStr (case vnKind note of VoiceRest -> "rest"; VoiceSyllable -> "syllable"; VoiceHold -> "hold"; VoicePhones _ -> "syllable"))
     , ("word", jsonStr (vnWord note))
     , ("hyphen", if vnHyphen note then "true" else "false")
     , ("midi", show (vnMidi note))
     , ("duration", jsonNum (vnDuration note))
-    ]
+    ] ++ [("phones", jsonArr (map jsonStr phones)) | VoicePhones phones <- [vnKind note]]
 
 jsonObj :: [(String, String)] -> String
 jsonObj kvs = "{" ++ intercalate "," [jsonStr k ++ ":" ++ v | (k, v) <- kvs] ++ "}"
@@ -583,6 +583,8 @@ buildVoicePhrase pid reference begin end ns = VoicePhrase
     go t (VocalNote _ lyric key s : more) =
       let note = case lyric of
             Syllable w hyph -> VoiceNote VoiceSyllable w hyph key (slotLength s)
+            Pronounced word _ _ phones -> VoiceNote (VoicePhones phones) word False key (slotLength s)
+            UnknownWord word -> VoiceNote VoiceSyllable word False key (slotLength s)
             Hold -> VoiceNote VoiceHold "" False key (slotLength s)
       in gap t (slotStart s) ++ (note : go (slotStart s + slotLength s) more)
     -- SoulX-Singer uses 24000 Hz / 480 samples per frame.

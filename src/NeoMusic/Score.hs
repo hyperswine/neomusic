@@ -1,7 +1,7 @@
 -- | Unitless music. Interpretation is supplied once, outside the score tree.
 module NeoMusic.Score
   ( Event(..), Phrase, Name, Lyric(..), Score(..), Shape(..), PitchIdentity(..), Choke(..), Instrument(..), Performance(..)
-  , parseLyrics, flattenLyrics, validateLyrics, vocalLines, vocalReference, VocalLine(..), VocalNote(..), Slot(..)
+  , parseDictionaryLyrics, lyricLabel, parseLyrics, flattenLyrics, validateLyrics, vocalLines, vocalReference, VocalLine(..), VocalNote(..), Slot(..)
   , steady, swung, speedOf, swingOf, shapeSource
   , TimeMap, timeMap, timePieces, performed, tempoNodes, tempoSpans, exactSpeedAt, overlappingTempo, hold
   , module NeoMusic.Signal
@@ -21,13 +21,44 @@ import qualified NeoMusic.Audio as A
 import NeoMusic.Pitch (Step(..), Tuning(..), freq, stepMidiPitch)
 import NeoMusic.Recording (chooseRegions, regionGroup)
 import NeoMusic.Signal
+import NeoMusic.Pronunciation (pronunciation)
 
 type Name = String
 -- | One syllable or melisma hold attached to a pitched note.
 data Lyric
   = Syllable String Bool  -- ^ text, and True when hyphen-joined to the next syllable
+  | Pronounced String Int Int [String] -- ^ word, one-based syllable, total, resolved phones
+  | UnknownWord String     -- ^ dictionary mode: one syllable, runtime pronunciation fallback
   | Hold                  -- ^ @_@: holds the previous syllable onto one more pitched note
   deriving (Eq, Ord, Show)
+
+-- | Spelling for views. The dictionary provides sounds rather than a written
+-- hyphenation: print the word at its first note and a continuation dot after it.
+lyricLabel :: Lyric -> Maybe (String,Bool)
+lyricLabel (Syllable word more) = Just (word,more)
+lyricLabel (Pronounced word idx _ _) = Just (if idx == 1 then word else "·", False)
+lyricLabel (UnknownWord word) = Just (word,False)
+lyricLabel Hold = Nothing
+
+parseDictionaryLyrics :: String -> Either String [Lyric]
+parseDictionaryLyrics input = do
+  _ <- parseLyrics input
+  concat <$> mapM resolve (words input)
+  where
+    resolve raw
+      | '-' `elem` raw || all (== '_') raw = parseLyrics raw
+      | otherwise = do
+          let (token,holds) = break (== '_') raw
+              (single,word) = case token of
+                '=':restOfWord -> (True,restOfWord)
+                _ -> (False,token)
+          when (null word) (Left "missing word after '=' in dictionary lyrics")
+          let syllables = case pronunciation word of
+                Nothing -> [UnknownWord word]
+                Just phones ->
+                  let groups = if single then [concat phones] else phones
+                  in zipWith (\idx -> Pronounced word idx (length groups)) [1..] groups
+          pure (syllables ++ replicate (length holds) Hold)
 
 -- | Split a lyric string into syllables and holds. Words split at spaces and
 -- hyphens (@-@); trailing @_@ characters (or standalone @_@ tokens) hold the
@@ -402,10 +433,10 @@ reverseScore (Lyrics ls s) = Lyrics (reverseLyrics ls) (reverseScore s)
   where
     reverseLyrics = concat . reverse . chunks
     chunks [] = []
-    chunks (x@(Syllable _ _) : xs) =
+    chunks (Hold : xs) = [Hold] : chunks xs
+    chunks (x : xs) =
       let (holds, more) = span (== Hold) xs
       in (x : holds) : chunks more
-    chunks (Hold : xs) = [Hold] : chunks xs
 reverseScore (a :||: b) =
   let da = scoreLength a
       db = scoreLength b
@@ -547,8 +578,19 @@ flattenLyricsAt meterBeats = go
       let k = length ls
           nNotes = length pitched
       unless (k == nNotes)
-        (Left (loc ++ ": " ++ show k ++ " syllables and holds for " ++ show nNotes ++ " notes"))
+        (Left (loc ++ ": " ++ show k ++ " syllables and holds for " ++ show nNotes ++ " notes" ++ counts ls))
       pure (d, attach ls es)
+    counts ls
+      | any dictionaryWord ls = "; words: " ++ intercalate ", " (concatMap wordCount ls)
+      | otherwise = ""
+    dictionaryWord (Pronounced _ _ _ _) = True
+    dictionaryWord (UnknownWord _) = True
+    dictionaryWord _ = False
+    wordCount (Pronounced word 1 count _) = [word ++ "=" ++ show count]
+    wordCount (Pronounced _ _ _ _) = []
+    wordCount (UnknownWord word) = [word ++ "=1 (unknown)"]
+    wordCount (Syllable word _) = [word ++ "=1"]
+    wordCount Hold = ["_=1 hold"]
     attach [] es = es
     attach xs ((be, ml) : more)
       | null (pitches (event be)) = (be, ml) : attach xs more

@@ -57,7 +57,7 @@ trap 'rm -rf "$work"' EXIT
 stage="$work/$name"
 mkdir -p "$stage/docs" "$out"
 cp -p "$binary" "$stage/neomusic"
-cp "$root/README.md" "$root/LICENSE" "$root/CHANGELOG.md" "$stage/"
+cp "$root/README.md" "$root/LICENSE" "$root/CHANGELOG.md" "$root/assets/dictionary/CMUDICT-NOTICE" "$stage/"
 cp "$root/docs/REFERENCE.md" "$stage/docs/"
 # COPYFILE_DISABLE keeps macOS tar from adding AppleDouble (._*) files.
 # examples/neomusic/audio holds rendered MP3 previews for the README and Pages

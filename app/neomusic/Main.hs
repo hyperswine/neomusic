@@ -81,7 +81,10 @@ runCommand command = case command of
   Singer sub -> runSinger sub
   -- Plain check reads no file but the score (not even NEOMUSIC_SAMPLES): loading
   -- recordings first would let a missing pack hide a score error.
-  Check input False -> readFile input >>= orDie . checkDocument >>= summarize
+  Check input False -> do
+    (summary,warnings) <- readFile input >>= orDie . checkDocumentWithWarnings
+    mapM_ (hPutStrLn stderr . ("warning: " ++)) warnings
+    summarize summary
   Check input True -> do
     dirs <- sampleDirs
     checkAssets dirs input >>= orDie >>= summarize

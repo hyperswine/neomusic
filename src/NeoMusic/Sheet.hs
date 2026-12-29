@@ -435,7 +435,7 @@ emitLyrics = unwords . go
     go [] = []
     go (Nothing : xs) = "\\skip 1" : go xs
     go (Just Hold : xs) = "_" : go xs
-    go (Just (Syllable txt hyph) : xs) =
+    go (Just lyric : xs) | Just (txt,hyph) <- lyricLabel lyric =
       let (holds, rest') = span (== Just Hold) xs
           tok = quoteLyric txt
           mid

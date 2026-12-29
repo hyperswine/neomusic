@@ -749,3 +749,15 @@ A left-margin `section name` introduces indented part lines. Deeper indentation 
 An optional top-level `wrap right: humanize 8 [sectionMusic]` receives the entire assembled right-hand part, including rests, in `sectionMusic`. Its output must preserve the total beat length. A transform inside a section starts again on each occurrence. Section-local conductor changes follow that occurrence when the form is reordered.
 
 Sheet exports label each occurrence at its starting beat. Staff engraving places rehearsal marks on a parallel spacer line. Use `analyze FILE --sections form` for a separate measurement window for each occurrence.
+
+### Dictionary lyric groups
+
+`syllabify "window_" [music]` opts one lyric group into English dictionary counts.
+Each unhyphenated word takes one note per vowel nucleus in the first CMUdict 0.7a
+pronunciation. The word and the exact phoneme group for each note travel with the
+score. Manual hyphens override the lookup; a leading equals sign (for example
+`=fire`) puts the whole word on one note. Underscores extend the preceding note’s
+syllable. Fillers keep one note. An unknown word takes one note and plain
+`neomusic check` warns about the fallback. Ordinary quoted lyrics keep their
+original interpretation. The embedded dictionary and its distribution notice
+are in `assets/dictionary/`.

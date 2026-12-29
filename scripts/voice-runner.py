@@ -352,6 +352,10 @@ def phrase_to_soulx_meta(phrase: dict, g2p_fn, index: str = "phrase", start_ms: 
         if note["kind"] != "syllable":
             i += 1
             continue
+        if "phones" in note:
+            syllable_phones[i] = note["phones"]
+            i += 1
+            continue
         chain = [i]
         while notes[chain[-1]].get("hyphen", False):
             # Advance past any holds attached to the current syllable to find the next syllable.
