@@ -761,3 +761,18 @@ syllable. Fillers keep one note. An unknown word takes one note and plain
 `neomusic check` warns about the fallback. Ordinary quoted lyrics keep their
 original interpretation. The embedded dictionary and its distribution notice
 are in `assets/dictionary/`.
+
+### Spoken cues
+
+Write `speak 4 "The lamp is ready."` on an instrument line to reserve four
+written beats for speech. The phrase uses the instrument’s gain, pan and send.
+Its recording plays at natural speed and may finish early. An overrun reports
+both durations. The start and end use the score’s complete tempo map.
+Score checks and sheet, staff and MIDI exports can run without a speech engine.
+A user definition named `speak` still wins.
+
+Audio rendering uses macOS `say` or Linux `espeak-ng` on PATH. Optionally set
+`NEOMUSIC_SPEECH_BACKEND` and `NEOMUSIC_SPEAKER` to select the engine and
+installed voice. Speech files are cached by text, backend identity and speaker.
+Moving a cue or changing tempo reuses its natural recording and checks its fit
+again. See `examples/neomusic/spoken-cue.neomusic`.

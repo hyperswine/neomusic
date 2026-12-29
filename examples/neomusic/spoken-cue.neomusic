@@ -1,0 +1,7 @@
+-- A spoken instruction between two cues. Its four-beat span crosses a tempo change.
+tempo 80
+instrument cue = sine gain 0.15
+instrument narrator = sine gain 0.8 send 0.1
+cue: 3:1/4 _:19/4 8:1/4
+narrator: _ speak 4 "The lamp is ready."
+conductor: _:2 speed 0.8 [_:3]

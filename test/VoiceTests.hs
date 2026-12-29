@@ -499,6 +499,29 @@ voiceGroup = Group "NeoMusic voice runner, sung primitive, and phrase cache"
           assert (bf0 !! 49 > (bf0 !! 0) * 1.1)
         other -> annotateShow other >> failure)
 
+  , ("speech follows the whole tempo map and rejects overruns", withTests 1 $ property $ do
+      let phrase tempo spanBeats = unlines ["tempo " ++ tempo, "instrument narrator = sine gain 0.6 send 0.2",
+            "narrator: _ speak " ++ spanBeats ++ " \"Ready\"", "conductor: _:2 speed 0.5 [_:2]"]
+      doc <- evalEither (parseDocument (phrase "120" "2"))
+      S.spokenCues (score doc) === [("narrator","Ready",1,3)]
+      S.beatSeconds (performance doc) (score doc) 3 === 2
+      ((fast,slow),over) <- evalIO $ withSystemTempDirectory "neomusic-speech" $ \dir -> do
+        config <- defaultVoiceRunnerConfig
+        let cfg = config {vrcScript=Just "scripts/voice-runner.py",vrcBackend=MockBackend,vrcCacheDir=dir}
+            run t len = case parseDocument (phrase t len) of
+              Left err -> pure (Left err)
+              Right d -> synthesizeTimeline cfg (performance d) (score d)
+        (,) <$> ((,) <$> run "120" "2" <*> run "60" "2") <*> run "120" "1/4"
+      tf <- evalEither fast
+      ts <- evalEither slow
+      map A.start (A.notes tf) === [0.5]
+      map A.start (A.notes ts) === [1]
+      map A.send (A.notes tf) === [0.2]
+      map A.gain (A.notes tf) === [0.6]
+      case over of
+        Left err -> assert ("recorded 0.25 s, available 0.125 s" `isInfixOf` err)
+        Right _ -> failure
+      assert (isRight (checkDocument "instrument n = sine\nspeak = 0\nn: speak")))
   , ("examples/neomusic/harbour-lights.neomusic checks, splits ScoreControl/MelodyControl, and renders via MockBackend", withTests 1 $ property $ do
       raw <- evalIO (readFile "examples/neomusic/harbour-lights.neomusic")
       _ <- evalEither (checkDocument raw)

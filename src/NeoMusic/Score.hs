@@ -1,7 +1,7 @@
 -- | Unitless music. Interpretation is supplied once, outside the score tree.
 module NeoMusic.Score
   ( Event(..), Phrase, Name, Lyric(..), Score(..), Shape(..), PitchIdentity(..), Choke(..), Instrument(..), Performance(..)
-  , parseDictionaryLyrics, lyricLabel, parseLyrics, flattenLyrics, validateLyrics, vocalLines, vocalReference, VocalLine(..), VocalNote(..), Slot(..)
+  , spokenCues, withoutSpeech, parseDictionaryLyrics, lyricLabel, parseLyrics, flattenLyrics, validateLyrics, vocalLines, vocalReference, VocalLine(..), VocalNote(..), Slot(..)
   , steady, swung, speedOf, swingOf, shapeSource
   , TimeMap, timeMap, timePieces, performed, tempoNodes, tempoSpans, exactSpeedAt, overlappingTempo, hold
   , module NeoMusic.Signal
@@ -14,6 +14,7 @@ module NeoMusic.Score
 
 import Control.Monad (forM, unless, forM_, void, when)
 import qualified Data.Map.Strict as M
+import Data.Char (isSpace)
 import Data.List (intercalate, nub, sort, sortOn)
 import GHC.Float (expm1)
 import Data.Ratio (denominator, numerator)
@@ -115,7 +116,7 @@ type Phrase = [Event]
 -- It acts on everything sounding during its written extent, in every voice:
 -- the score has one shared clock (see "docs/2026-10-12-NEOMUSIC-TIMEMAP.md").
 -- 'Lyrics' attaches syllables and holds to the pitched notes in its subtree.
-data Score = Line Name Phrase | Silence Rational | Score :>>: Score | Score :||: Score
+data Score = Line Name Phrase | Silence Rational | Speech Name String Rational | Score :>>: Score | Score :||: Score
   | Tempo Shape Score
   | Lyrics [Lyric] Score
   deriving (Eq, Show)
@@ -292,6 +293,7 @@ glide f score = fst (go 0 score)
     go at (Line name xs) =
       (Line name (zipWith (slide name) (scanl (+) at (map dur xs)) xs), at + sum (map dur xs))
     go at (Silence d) = (Silence d, at + d)
+    go at cue@(Speech _ _ d) = (cue, at + d)
     go at (a :>>: b) = let (a', ta) = go at a; (b', tb) = go ta b in (a' :>>: b', tb)
     go at (a :||: b) = let (a', ta) = go at a; (b', tb) = go at b in (a' :||: b', max ta tb)
     go at (Tempo shape s) = let (s', t) = go at s in (Tempo shape s', t)
@@ -313,6 +315,7 @@ pedal score = fst (go 0 score)
           held t e = if null (pitches e) then e else e {gate = max (gate e) ((end - t) / dur e)}
       in (Line name (zipWith held onsets xs), at + sum (map dur xs))
     go at (Silence d) = (Silence d, at + d)
+    go at cue@(Speech _ _ d) = (cue, at + d)
     go at (a :>>: b) = let (a', ta) = go at a; (b', tb) = go ta b in (a' :>>: b', tb)
     go at (a :||: b) = let (a', ta) = go at a; (b', tb) = go at b in (a' :||: b', max ta tb)
     go at (Tempo shape s) = let (s', t) = go at s in (Tempo shape s', t)
@@ -380,6 +383,7 @@ across apply sig score = fst <$> go 0 score
       xs' <- sequence (zipWith place onsets xs)
       pure (Line name xs', at + sum (map dur xs))
     go at (Silence d) = Right (Silence d, at + d)
+    go at cue@(Speech _ _ d) = Right (cue, at + d)
     go at (a :>>: b) = do (a', ta) <- go at a; (b', tb) <- go ta b; pure (a' :>>: b', tb)
     go at (a :||: b) = do (a', ta) <- go at a; (b', tb) <- go at b; pure (a' :||: b', max ta tb)
     go at (Tempo shape s) = do (s', t) <- go at s; pure (Tempo shape s', t)
@@ -389,6 +393,7 @@ across apply sig score = fst <$> go 0 score
 scoreLength :: Score -> Rational
 scoreLength (Line _ xs) = sum (map dur xs)
 scoreLength (Silence d) = d
+scoreLength (Speech _ _ d) = d
 scoreLength (a :>>: b) = scoreLength a + scoreLength b
 scoreLength (a :||: b) = max (scoreLength a) (scoreLength b)
 scoreLength (Tempo _ s) = scoreLength s
@@ -403,6 +408,7 @@ mapPhrases f = go
   where
     go (Line name xs) = Line name (f xs)
     go (Silence d) = Silence d
+    go cue@(Speech _ _ _) = cue
     go (a :>>: b) = go a :>>: go b
     go (a :||: b) = go a :||: go b
     go (Tempo shape s) = Tempo shape (go s)
@@ -410,6 +416,7 @@ mapPhrases f = go
 
 scaleScore :: Rational -> Score -> Score
 scaleScore k (Silence d) = Silence (k*d)
+scaleScore k (Speech name text d) = Speech name text (k*d)
 scaleScore k (Line name xs) = Line name (stretch k xs)
 scaleScore k (a :>>: b) = scaleScore k a :>>: scaleScore k b
 scaleScore k (a :||: b) = scaleScore k a :||: scaleScore k b
@@ -421,6 +428,7 @@ scaleScore k (Lyrics ls s) = Lyrics ls (scaleScore k s)
 reverseScore :: Score -> Score
 reverseScore (Line name xs) = Line name (retro xs)
 reverseScore (Silence d) = Silence d
+reverseScore cue@(Speech _ _ _) = cue
 reverseScore (a :>>: b) = reverseScore b :>>: reverseScore a
 -- A ramp runs backwards; a cycle's segments run in reverse order, each mirrored,
 -- so swing becomes short-long (exact when the extent is a whole number of
@@ -443,6 +451,25 @@ reverseScore (a :||: b) =
       total = max da db
   in (Silence (total-da) :>>: reverseScore a) :||: (Silence (total-db) :>>: reverseScore b)
 
+
+-- | Speech cues have written beat spans but no pitch or syllable assignment.
+spokenCues :: Score -> [(Name,String,Rational,Rational)]
+spokenCues = go 0
+  where
+    go at (Speech name text d) = [(name,text,at,at+d)]
+    go at (a :>>: b) = go at a ++ go (at + scoreLength a) b
+    go at (a :||: b) = go at a ++ go at b
+    go at (Tempo _ body) = go at body
+    go at (Lyrics _ body) = go at body
+    go _ _ = []
+
+withoutSpeech :: Score -> Score
+withoutSpeech (Speech _ _ d) = Silence d
+withoutSpeech (a :>>: b) = withoutSpeech a :>>: withoutSpeech b
+withoutSpeech (a :||: b) = withoutSpeech a :||: withoutSpeech b
+withoutSpeech (Tempo shape body) = Tempo shape (withoutSpeech body)
+withoutSpeech (Lyrics ls body) = Lyrics ls (withoutSpeech body)
+withoutSpeech body = body
 
 -- | Independent named parts as one ensemble with one clock.
 --
@@ -471,6 +498,7 @@ ensemble parts = do
 conductorTrack :: Score -> Either String Score
 conductorTrack conductor = do
   (_, es) <- flatten conductor
+  unless (null (spokenCues conductor)) (Left "a conductor track cannot contain speech")
   unless (all (null . pitches . event) es) (Left "a conductor track contains rests and tempo, not notes")
   pure (conductorOf conductor)
 
@@ -496,6 +524,7 @@ beatText r = if denominator r == 1 then show (numerator r) else show (numerator 
 conductorOf :: Score -> Score
 conductorOf (Line _ xs) = Silence (sum (map dur xs))
 conductorOf (Silence d) = Silence d
+conductorOf (Speech _ _ d) = Silence d
 conductorOf (a :>>: b) = conductorOf a :>>: conductorOf b
 conductorOf (a :||: b) = conductorOf a :||: conductorOf b
 conductorOf (Tempo shape s) = Tempo shape (conductorOf s)
@@ -542,6 +571,9 @@ flattenLyricsAt meterBeats = go
       unless (and [t + lag e >= 0 | (t, e) <- zip onsets xs, not (null (pitches e))])
         (Left "a note's lag cannot move it before the start of the piece")
       pure (sum (map dur xs), zipWith (\t e -> (BeatEvent t name e, Nothing)) onsets xs)
+    go _ (Speech _ text d)
+      | d <= 0 || all isSpace text = Left "speech needs words and a positive beat span"
+      | otherwise = Right (d, [])
     go _ (Silence d)
       | d < 0 = Left "silence cannot have negative duration"
       | otherwise = Right (d, [])
@@ -605,6 +637,7 @@ flattenLyricsAt meterBeats = go
 scoreLineNames :: Score -> [Name]
 scoreLineNames (Line name _) = [name]
 scoreLineNames (Silence _) = []
+scoreLineNames (Speech name _ _) = [name]
 scoreLineNames (a :>>: b) = scoreLineNames a ++ scoreLineNames b
 scoreLineNames (a :||: b) = scoreLineNames a ++ scoreLineNames b
 scoreLineNames (Tempo _ s) = scoreLineNames s
@@ -616,6 +649,7 @@ tempoNodes = snd . go 0
   where
     go _ (Line _ xs) = (sum (map dur xs), [])
     go _ (Silence d) = (d, [])
+    go _ (Speech _ _ d) = (d, [])
     go at (a :>>: b) = let (da, xa) = go at a; (db, xb) = go (at + da) b in (da + db, xa ++ xb)
     go at (a :||: b) = let (da, xa) = go at a; (db, xb) = go at b in (max da db, xa ++ xb)
     go at (Tempo shape s) = let (d, xs) = go at s in (d, (at, d, shape) : xs)
@@ -836,6 +870,7 @@ vocalLines select perf sc = do
     lookupPart name = maybe (Left ("unknown instrument: " ++ name)) Right (M.lookup name (instruments perf))
     collect _ (Line _ _) = pure []
     collect _ (Silence _) = pure []
+    collect _ (Speech _ _ _) = pure []
     collect at (a :>>: b) = (++) <$> collect at a <*> collect (at + scoreLength a) b
     collect at (a :||: b) = (++) <$> collect at a <*> collect at b
     collect at (Tempo _ s) = collect at s
@@ -898,6 +933,7 @@ scoreSummary performance score = do
 -- | Beats become seconds here, once, for the whole score.
 render :: Performance -> Score -> Either String A.Timeline
 render performance score = do
+  unless (null (spokenCues score)) (Left "spoken audio needs NeoMusic.Voice.synthesizeTimeline")
   validate performance score
   (total,es) <- flatten score
   chokedAt <- chokeOnsets performance score es

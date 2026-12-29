@@ -311,7 +311,10 @@ defaultVoiceRunnerConfig = do
 
 -- | Run the external singing runner with a 'VoiceRequest' and parse its JSON response.
 runVoiceRunner :: VoiceRunnerConfig -> VoiceRequest -> IO (Either String VoiceResponse)
-runVoiceRunner cfg req = do
+runVoiceRunner cfg = runVoiceJson cfg . encodeVoiceRequest
+
+runVoiceJson :: VoiceRunnerConfig -> String -> IO (Either String VoiceResponse)
+runVoiceJson cfg request = do
   case (vrcScript cfg, vrcPython cfg) of
     (Nothing, _) ->
       pure (Left "voice runner scripts/voice-runner.py was not found beside the neomusic binary; an install from Hackage leaves it out, so sung audio needs Homebrew, a release archive or a checkout")
@@ -319,7 +322,7 @@ runVoiceRunner cfg req = do
       pure (Left "python3 was not found on PATH (needed by scripts/voice-runner.py)")
     (Just script, Just python) ->
       withSystemTempFile "neomusic-voice-req.json" $ \reqPath h -> do
-        hPutStr h (encodeVoiceRequest req)
+        hPutStr h request
         hClose h
         let backendArg = case vrcBackend cfg of SoulXBackend -> "soulx"; MockBackend -> "mock"
             args =
@@ -424,7 +427,46 @@ substituteSung resolve = go
 -- through the instrument's shapers, gain, pan, send, and per-note dynamics.
 -- Scores without 'A.Sung' voices take the pure 'render' path directly.
 synthesizeTimeline :: VoiceRunnerConfig -> Performance -> Score -> IO (Either String A.Timeline)
-synthesizeTimeline cfg perf sc
+synthesizeTimeline cfg perf sc = case spokenCues sc of
+  [] -> synthesizeSung cfg perf sc
+  cues -> case validate perf sc of
+    Left err -> pure (Left err)
+    Right () -> do
+      base <- synthesizeSung cfg perf (withoutSpeech sc)
+      case base of
+        Left err -> pure (Left err)
+        Right timeline -> do
+          let ids = map show [1 :: Int .. length cues]
+              phrase pid (_,text,_,_) = jsonObj [("id",jsonStr pid),("text",jsonStr text)]
+              request = jsonObj [("version","1"),("engine",jsonStr "speech"),
+                                  ("phrases",jsonArr (zipWith phrase ids cues))]
+          reply <- runVoiceJson cfg request
+          case reply of
+            Left err -> pure (Left err)
+            Right resp -> do
+              let files = M.fromList [(prId r,prWav r) | r <- resPhrases resp]
+              notes <- forM (zip ids cues) $ \(pid,(part,_,from,to)) -> case M.lookup pid files of
+                Nothing -> pure (Left ("missing speech recording for cue " ++ pid))
+                Just path -> do
+                  loaded <- readRecording path
+                  pure $ do
+                    rec <- loaded
+                    let begin = beatSeconds perf sc from
+                        available = beatSeconds perf sc to - begin
+                        recorded = fromIntegral (recordingFrames rec) / recordingRate rec
+                        inst = instruments perf M.! part
+                    if recorded > available + 1e-9 then Left ("speech in " ++ part ++ ": recorded "
+                      ++ show recorded ++ " s, available " ++ show available ++ " s")
+                    else do
+                      voice <- substituteSung (const (Right rec)) (A.Sung "")
+                      pure (A.Note begin 440 recorded voice 1 (gain inst) (pan inst) (send inst)
+                              (A.Flat 0) (A.Flat 1) (Just part) Nothing)
+              pure $ do
+                spoken <- sequence notes
+                pure timeline {A.notes = A.notes timeline ++ spoken}
+
+synthesizeSung :: VoiceRunnerConfig -> Performance -> Score -> IO (Either String A.Timeline)
+synthesizeSung cfg perf sc
   | not (hasSungPerformance perf) = pure (render perf sc)
   | otherwise = case prepareSung perf sc of
       Left e -> pure (Left e)

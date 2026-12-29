@@ -54,7 +54,7 @@ data Arg = MusicArg Expr | NumberArg NumE deriving (Eq, Show)
 -- segments (written beats, shape).
 data ShapeE = SignalShape NumE | CycleShape [(NumE, ShapeE)] deriving (Eq, Show)
 data Expr = Notes [Int] | NoteE NumE | Ref Name [Arg] | SeqE [Expr] | ParE Expr Expr
-  | Per NumE Expr Expr | Fill NumE Expr | Scale NumE Expr | Trans NumE Expr | Repeat NumE Expr | Rev Expr | Inv Expr
+  | Speak NumE String | Per NumE Expr Expr | Fill NumE Expr | Scale NumE Expr | Trans NumE Expr | Repeat NumE Expr | Rev Expr | Inv Expr
   | Gate NumE Expr | Pedal Expr | TempoE ShapeE Expr | LyricsE [Lyric] Expr
   | PitchE NumE Expr | LevelE NumE Expr | PitchAcrossE NumE Expr | LevelAcrossE NumE Expr | GlideE NumE Expr
   | LagE NumE Expr | LagAcrossE NumE Expr
@@ -169,7 +169,8 @@ expression kinds numberNames = parallel
       base <- prefix <|> atom
       suffix base
     contextual word = if M.member word kinds then parserZero else keyword word
-    prefix = (contextual "per" *> (Per <$> numAtom <*> perFunction <*> term))
+    prefix = (contextual "speak" *> (Speak <$> numAtom <*> quotedWords))
+      <|> (contextual "per" *> (Per <$> numAtom <*> perFunction <*> term))
       <|> (transform <*> term)
       <|> (contextual "syllabify" *> (LyricsE <$> lyricString parseDictionaryLyrics <*> term))
       <|> (LyricsE <$> lyricString parseLyrics <*> term)
@@ -198,7 +199,8 @@ expression kinds numberNames = parallel
       <|> (keyword "strength" *> ((keyword "across" *> (StrengthAcrossE <$> numExpr)) <|> (StrengthE <$> numExpr)))
       <|> (keyword "dynamics" *> keyword "across" *> (DynamicsAcrossE <$> numExpr))
       <|> (keyword "glide" *> (GlideE <$> numExpr))
-    lyricString parseWords = lexeme (char '"' *> many (noneOf "\"\n") <* char '"') >>= either fail pure . parseWords
+    lyricString parseWords = quotedWords >>= either fail pure . parseWords
+    quotedWords = lexeme (char '"' *> many (noneOf "\"\n") <* char '"')
     atom = (Notes . pure <$> integer)
       <|> (symbol "_" >> pure (Notes []))
       <|> between (symbol "(") (symbol ")") (Notes <$> many integer)
@@ -998,6 +1000,7 @@ splitGroup part boundary = split
     crosses what = Left ("per: " ++ what ++ " crosses beat " ++ ratText boundary ++ " in " ++ part)
     split at s | at <= 0 = Right (Silence 0, s)
                | at >= scoreLength s = Right (s, Silence 0)
+    split _ (Speech _ _ _) = crosses "a spoken phrase"
     split at (Silence d) = Right (Silence at, Silence (d - at))
     split at (a :>>: b)
       | at < scoreLength a = do
@@ -1043,6 +1046,7 @@ evaluate env name expr = case expr of
     pure (Line name (chord [x]))
   SeqE xs -> foldr (:>>:) (Silence 0) <$> mapM recur xs
   ParE a b -> (:||:) <$> recur a <*> recur b
+  Speak k text -> Speech name text <$> (num k >>= positiveNumber "speech duration")
   Per k transform body -> do
     width <- num k >>= positiveNumber "per interval"
     input <- recur body
@@ -1133,9 +1137,11 @@ prettyScore s = do
   let tempos = ["conductor: " ++ clockSource (conductorOf s) | not (null (tempoNodes s))]
   pure (unlines ([instrument e ++ ": " ++ silence (onset e) ++ token (event e)
                   ++ silence (total-onset e-dur (event e)) | e <- events] ++
-                (if null events then ["instrument silent = sine", "silent: "++if total == 0 then "[0]*0" else "_:"++rat total] else [])
+                [part ++ ": " ++ silence at ++ " speak " ++ rat (end-at) ++ " \"" ++ text ++ "\"" ++ silence (total-end) | (part,text,at,end) <- spokenCues s] ++
+                (if null events && null (spokenCues s) then ["instrument silent = sine", "silent: "++if total == 0 then "[0]*0" else "_:"++rat total] else [])
                 ++ tempos))
   where
+    clockSource (Speech _ _ d) = clockSource (Silence d)
     clockSource (Silence 0) = "[_]*0"
     clockSource (Silence d) = "_:" ++ rat d
     clockSource (a :>>: b) = "[" ++ clockSource a ++ " " ++ clockSource b ++ "]"

@@ -11,6 +11,8 @@ import hashlib
 import json
 import math
 import os
+import platform
+import subprocess
 import random
 import shutil
 import struct
@@ -785,6 +787,51 @@ def run_request(
     }
 
 
+def speech_response(request, cache_dir, mock=False):
+    """Cache natural speech independently of its scored onset and available time."""
+    backend = "mock" if mock else os.environ.get("NEOMUSIC_SPEECH_BACKEND") or (
+        "say" if sys.platform == "darwin" else "espeak-ng")
+    speaker = os.environ.get("NEOMUSIC_SPEAKER", "")
+    if backend not in ("say", "espeak-ng") and not mock:
+        raise SystemExit(f"unknown speech backend {backend!r}; choose say or espeak-ng")
+    program = None if mock else shutil.which(backend)
+    if not mock and not program:
+        raise SystemExit(f"speech backend {backend} is missing; install it or set NEOMUSIC_SPEECH_BACKEND")
+    version = "fixture-v1" if mock else [program, os.stat(program).st_mtime_ns, platform.platform()]
+    if backend == "say" and speaker:
+        listing = subprocess.run([program, "-v", "?"], check=True, capture_output=True, text=True)
+        if not any(line.startswith(speaker + " ") for line in listing.stdout.splitlines()):
+            raise SystemExit(f"speech voice {speaker!r} is unavailable; list installed voices with say -v '?'")
+    folder = cache_dir / "speech"
+    folder.mkdir(parents=True, exist_ok=True)
+    results = []
+    for phrase in request["phrases"]:
+        text = phrase["text"]
+        key = hashlib.sha256(json.dumps(["speech-v1", backend, version, speaker, text]).encode()).hexdigest()
+        dest = folder / (key + ".wav")
+        cached = dest.is_file()
+        if not cached:
+            with tempfile.TemporaryDirectory(dir=folder) as scratch:
+                output = Path(scratch) / "voice.wav"
+                if mock:
+                    with wave.open(str(output), "wb") as stream:
+                        stream.setparams((1, 2, 16000, 0, "NONE", ""))
+                        stream.writeframes(bytes(8000))
+                else:
+                    voice = ["-v", speaker] if speaker else []
+                    cmd = ([program, *voice, "-o", str(output), "--file-format=WAVE", "--data-format=LEI16@24000", "-f", "-"]
+                           if backend == "say" else [program, *voice, "-w", str(output), "--stdin"])
+                    done = subprocess.run(cmd, input=text, text=True, capture_output=True)
+                    if done.returncode:
+                        raise SystemExit(f"{backend} failed for speaker {speaker or '(default)'}: {done.stderr.strip()}")
+                with wave.open(str(output), "rb") as stream:
+                    if not stream.getnframes():
+                        raise SystemExit(f"{backend} produced empty speech; check the selected voice")
+                os.replace(output, dest)
+        results.append(dict(id=phrase["id"], hash=key, seed=0, wav=str(dest), cached=cached))
+    return dict(version=1, engine="speech", cache_dir=str(folder), phrases=results)
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="NeoMusic singing runner with deterministic seeding and phrase cache.")
     parser.add_argument("--request", required=True, help="Path to JSON request file, or '-' for stdin.")
@@ -811,7 +858,10 @@ def main(argv=None) -> int:
     # The model loader and dependencies print progress on a cache miss.
     # Keep stdout exclusively for the one JSON response NeoMusic reads.
     with redirect_stdout(sys.stderr):
-        response = run_request(request, cache_dir, soulx_dir, args.backend, args.device, humanize_f0=args.humanize_f0)
+        if request.get("engine") == "speech":
+            response = speech_response(request, cache_dir, mock=args.backend == "mock")
+        else:
+            response = run_request(request, cache_dir, soulx_dir, args.backend, args.device, humanize_f0=args.humanize_f0)
     json.dump(response, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0

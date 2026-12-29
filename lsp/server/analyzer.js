@@ -135,6 +135,7 @@ const KEYWORD_DOCS = {
   reverb: '**`reverb space "<ir.wav>" [wet w] [predelay s]`** or **`reverb [hall|none] [room r] [damping d] [width w] [wet x] [predelay s]`**\n\nConfigures the shared room convolution or algorithmic reverb.',
   master: '**`master [drive d] [peak p] [tail s] [rate hz] [bits 16|24] [normalize on|off]`**\n\nConfigures mastering normalization, optional soft-clip `drive`, tail length, and PCM format.',
   conductor: '**`conductor: <tempo-expr>`**\n\nReserved silence-only track that owns shared tempo changes (`speed`, `rit`, `accel`, `hold`, `swing`) for the ensemble.',
+  speak: '**`speak <beats> "words"`**\n\nPlace natural speech inside a timed span.',
   syllabify: '**`syllabify "words" <music>`**\n\nAssign notes using the pinned English pronunciation dictionary.',
   per: '**`per <beats> <function> <music>`**\n\nApply a function separately to each group of written beats.',
   fill: '**`fill <beats> <music>`**\n\nPads a short group with silence. A longer group is an error.',
@@ -1017,7 +1018,7 @@ function analyzeDocument(text, uri, options = {}) {
               `**${p.isNumber ? 'number' : 'music'} parameter \`${p.tok.text}\`**`,
               { uri, range: makeRange(p.tok.line, p.tok.start, p.tok.end) }
             );
-          } else if (EXPR_KEYWORDS.has(t.text) || (['fill', 'per', 'syllabify'].includes(t.text) && !bindings.has(t.text))) {
+          } else if (EXPR_KEYWORDS.has(t.text) || (['fill', 'per', 'syllabify', 'speak'].includes(t.text) && !bindings.has(t.text))) {
             pushSem(t, 'keyword', 0);
             if (KEYWORD_DOCS[t.text]) addRef(t, KEYWORD_DOCS[t.text]);
           } else if (bindings.has(t.text)) {
