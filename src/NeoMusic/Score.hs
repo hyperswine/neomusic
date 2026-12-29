@@ -47,7 +47,8 @@ parseDictionaryLyrics input = do
   concat <$> mapM resolve (words input)
   where
     resolve raw
-      | '-' `elem` raw || all (== '_') raw = parseLyrics raw
+      | all (== '_') raw = Right (replicate (length raw) Hold)
+      | '-' `elem` raw = parseLyrics raw
       | otherwise = do
           let (token,holds) = break (== '_') raw
               (single,word) = case token of
@@ -612,17 +613,19 @@ flattenLyricsAt meterBeats = go
       unless (k == nNotes)
         (Left (loc ++ ": " ++ show k ++ " syllables and holds for " ++ show nNotes ++ " notes" ++ counts ls))
       pure (d, attach ls es)
-    counts ls
-      | any dictionaryWord ls = "; words: " ++ intercalate ", " (concatMap wordCount ls)
-      | otherwise = ""
-    dictionaryWord (Pronounced _ _ _ _) = True
-    dictionaryWord (UnknownWord _) = True
-    dictionaryWord _ = False
-    wordCount (Pronounced word 1 count _) = [word ++ "=" ++ show count]
-    wordCount (Pronounced _ _ _ _) = []
-    wordCount (UnknownWord word) = [word ++ "=1 (unknown)"]
-    wordCount (Syllable word _) = [word ++ "=1"]
-    wordCount Hold = ["_=1 hold"]
+    counts ls = "; words: " ++ intercalate ", " (wordCounts ls)
+    wordCounts [] = []
+    wordCounts (Pronounced word 1 count _ : rest) =
+      (word ++ "=" ++ show count) : wordCounts rest
+    wordCounts (Pronounced {} : rest) = wordCounts rest
+    wordCounts (UnknownWord word : rest) = (word ++ "=1 (unknown)") : wordCounts rest
+    wordCounts (Hold : rest) = "_=1 hold" : wordCounts rest
+    wordCounts (Syllable word joined : rest) = manual [word] 0 joined rest
+    manual parts holds True (Hold : rest) = manual parts (holds + 1) True rest
+    manual parts holds True (Syllable part more : rest) = manual (part:parts) holds more rest
+    manual parts holds _ rest =
+      (intercalate "-" (reverse parts) ++ "=" ++ show (length parts))
+      : replicate holds "_=1 hold" ++ wordCounts rest
     attach [] es = es
     attach xs ((be, ml) : more)
       | null (pitches (event be)) = (be, ml) : attach xs more

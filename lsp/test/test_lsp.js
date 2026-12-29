@@ -168,6 +168,26 @@ function testHoverGotoAndDiagnostics() {
   console.log('✓ hover, go-to-definition, and static error diagnostics passed');
 }
 
+function testSectionReferences() {
+  const lines = [
+    'instrument lead = sine',
+    'fill = 0',
+    'section verse',
+    '  lead: fill',
+    'form: verse verse missing',
+    'wrap lead: sectionMusic',
+  ];
+  const result = analyzeDocument(lines.join('\n'), 'file:///tmp/sections.neomusic');
+  const ref = (line, word) => findRefAt(result, {
+    line, character: lines[line].lastIndexOf(word) + 1,
+  });
+  assert.strictEqual(ref(3, 'fill').defTarget.range.start.line, 1);
+  assert.strictEqual(ref(4, 'verse').defTarget.range.start.line, 2);
+  assert.ok(ref(4, 'verse').hover.includes('section'));
+  assert.strictEqual(ref(5, 'lead').defTarget.range.start.line, 0);
+  assert.deepStrictEqual(result.diagnostics.map((d) => d.message), ['Unknown section: missing.']);
+}
+
 function testLspStdioRoundTrip() {
   return new Promise((resolve, reject) => {
     const serverPath = path.resolve(__dirname, '..', 'server', 'server.js');
@@ -324,6 +344,7 @@ function testLspStdioRoundTrip() {
   testWordsMatchTheLanguage();
   testSungVoice();
   testHoverGotoAndDiagnostics();
+  testSectionReferences();
   await testLspStdioRoundTrip();
   console.log('All NeoMusic LSP tests passed.');
 })().catch((err) => {

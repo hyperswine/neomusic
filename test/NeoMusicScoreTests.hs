@@ -133,6 +133,11 @@ scoreGroup = Group "NeoMusic score and views"
   , ("dictionary lyrics retain chosen phones without loading a singer", withTests 1 $ property $ do
       parseDictionaryLyrics "window_" === Right [Pronounced "window" 1 2 ["W","IH1"],
         Pronounced "window" 2 2 ["N","D","OW0"],Hold]
+      parseDictionaryLyrics "window _ _" === parseDictionaryLyrics "window__"
+      assert (isLeft (parseDictionaryLyrics "_ window"))
+      case checkDocument (header ++ "right: syllabify \"win-dow\" [0]") of
+        Left err -> assert ("win-dow=2" `isInfixOf` err)
+        Right _ -> failure
       parseDictionaryLyrics "win-dow" === parseLyrics "win-dow"
       parseDictionaryLyrics "=fire" === Right [Pronounced "fire" 1 1 ["F","AY1","ER0"]]
       one <- evalEither (checkDocument (header ++ "right: syllabify \"=fire\" [0]"))

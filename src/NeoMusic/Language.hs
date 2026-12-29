@@ -6,7 +6,7 @@
 -- document; a document's own definitions shadow it. See docs/2026-10-13-NEOMUSIC-PRELUDE.md.
 module NeoMusic.Language
   ( Document(..), SheetView(..), sectionSpans, Staff(..), Assets(..), noAssets
-  , parseDocument, parseDocumentWith, parseDocumentWithVoices, checkDocument, documentAssets, documentVoices, loadDocument, loadViewDocument, checkDocumentWithWarnings, checkAssets
+  , parseDocument, parseDocumentWith, parseDocumentWithVoices, checkDocument, documentAssets, documentVoices, loadDocument, loadViewDocument, checkDocumentWithWarnings, checkAssets, checkAssetsWithWarnings
   , parseSounds, parseSoundsWith, parseSoundsWithVoices, prettyScore, pitchNumber ) where
 
 import qualified Control.Exception as E
@@ -442,9 +442,12 @@ loadVoiceDir dirs docPath voicePath = do
 -- runner. The summary is the plain check's, so the two modes agree on count and duration.
 -- Sample audio is not decoded and no note is matched to a region: that stays a render-time check.
 checkAssets :: [FilePath] -> FilePath -> IO (Either String (Int, Double))
-checkAssets dirs path = do
+checkAssets dirs path = fmap (fmap fst) (checkAssetsWithWarnings dirs path)
+
+checkAssetsWithWarnings :: [FilePath] -> FilePath -> IO (Either String ((Int, Double), [String]))
+checkAssetsWithWarnings dirs path = do
   input <- readFile path
-  case checkDocument input of
+  case checkDocumentWithWarnings input of
     Left e -> pure (Left e)
     Right summary -> do
       loaded <- loadAssets loadVoiceDir dirs path input

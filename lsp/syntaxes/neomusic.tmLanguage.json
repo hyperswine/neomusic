@@ -6,6 +6,7 @@
     { "include": "#comment" },
     { "include": "#string" },
     { "include": "#header" },
+    { "include": "#formDirective" },
     { "include": "#numberParam" },
     { "include": "#operator" },
     { "include": "#keyword" },
@@ -22,6 +23,10 @@
       "begin": "\"",
       "end": "\"",
       "patterns": []
+    },
+    "formDirective": {
+      "name": "keyword.control.directive.neomusic",
+      "match": "^(?:section(?=\\s+[A-Za-z][A-Za-z0-9_]*\\s*(?:--.*)?$)|form(?=\\s*:)|wrap(?=\\s+[A-Za-z][A-Za-z0-9_]*\\s*:))"
     },
     "header": {
       "match": "^(tempo|tuning|meter|key|sound|instrument|reverb|master)\\b",

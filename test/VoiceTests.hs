@@ -505,19 +505,25 @@ voiceGroup = Group "NeoMusic voice runner, sung primitive, and phrase cache"
       doc <- evalEither (parseDocument (phrase "120" "2"))
       S.spokenCues (score doc) === [("narrator","Ready",1,3)]
       S.beatSeconds (performance doc) (score doc) 3 === 2
-      ((fast,slow),over) <- evalIO $ withSystemTempDirectory "neomusic-speech" $ \dir -> do
+      ((fast,slow),over,crossing) <- evalIO $ withSystemTempDirectory "neomusic-speech" $ \dir -> do
         config <- defaultVoiceRunnerConfig
         let cfg = config {vrcScript=Just "scripts/voice-runner.py",vrcBackend=MockBackend,vrcCacheDir=dir}
-            run t len = case parseDocument (phrase t len) of
+            run source = case parseDocument source of
               Left err -> pure (Left err)
               Right d -> synthesizeTimeline cfg (performance d) (score d)
-        (,) <$> ((,) <$> run "120" "2" <*> run "60" "2") <*> run "120" "1/4"
+        (,,) <$> ((,) <$> run (phrase "120" "2") <*> run (phrase "60" "2"))
+             <*> run (phrase "120" "1/4")
+             <*> run (unlines ["tempo 120", "instrument n = sine", "n: _ speak 1/2 \"Ready\"",
+                               "conductor: _:5/4 speed 2 [_:1]"])
       tf <- evalEither fast
       ts <- evalEither slow
       map A.start (A.notes tf) === [0.5]
       map A.start (A.notes ts) === [1]
       map A.send (A.notes tf) === [0.2]
       map A.gain (A.notes tf) === [0.6]
+      case crossing of
+        Left err -> assert ("recorded 0.25 s, available 0.1875 s" `isInfixOf` err)
+        Right _ -> failure
       case over of
         Left err -> assert ("recorded 0.25 s, available 0.125 s" `isInfixOf` err)
         Right _ -> failure
