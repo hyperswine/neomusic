@@ -267,3 +267,19 @@ reference. No compiler, renderer, singer, asset download or performance
 benchmark was run for this review. Refer to
 [the 1.x freeze](2026-12-14-V1-RELEASE-CRITERIA.md) and open separate issues
 for implementation work.
+
+## 9. Singer installation and recovery
+
+Three fixture checks on 1.0.4.0 exposed gaps in the installer contract.
+
+- A failed upgrade could leave the old virtual environment running new inference
+  code and weights. Prepare and validate the replacement together, including its
+  demo voice, before switching the paths used by the renderer. The regression
+  changes both code and weights and forces environment validation to fail.
+- Removing execute permission from the installed Python left its content digest
+  intact. An offline fetch reported “Already installed” for an interpreter the
+  renderer could no longer start. Check executable access and rebuild from the
+  cached archives when it is missing.
+- The Apple Silicon preflight accepted macOS 13 even though the pinned wheels
+  require macOS 14. Check the OS version before creating the installation folder
+  or downloading the model. Cover both sides of the version boundary.

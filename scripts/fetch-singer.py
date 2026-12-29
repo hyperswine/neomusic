@@ -20,6 +20,7 @@ repairs what is missing or damaged.
 It must run on the python3 a Mac already has (3.9), with the standard library only.
 """
 import argparse
+import copy
 import fcntl
 import hashlib
 import json
@@ -145,6 +146,10 @@ def supported_platform(lock):
     if name not in lock["python"]:
         fail(f"no singer for {platform.system()} on {platform.machine()}; it runs on Apple Silicon Macs, "
              "and on Linux on x86_64 and arm64")
+    if name == "macos-arm64":
+        version = platform.mac_ver()[0]
+        if not version or int(version.split(".")[0]) < 14:
+            fail(f"the singer needs macOS 14 or later; this Mac reports {version or 'an unknown version'}")
     if name.startswith("linux"):
         libc, version = platform.libc_ver()
         if libc != "glibc" or tuple(int(x) for x in version.split(".")[:2]) < (2, 28):
@@ -375,17 +380,24 @@ class Singer:
         self.data, self.code, self.model, self.demo = lock["language_data"], lock["code"], lock["model"], lock["demo_voice"]
         pins = [i["sha256"] for i in [self.python, *self.packages, *self.data]]
         self.env = home / ("env-" + id_of(pins)[:12])
-        self.venv_python = self.env / "venv" / "bin" / "python"
+        self.env_prefix = self.env.name + "-"
+        active_env = (home / "venv").resolve().parent
+        if active_env.parent == home.resolve() and active_env.name.startswith(self.env_prefix):
+            self.env = home / active_env.name
         self.repo = home / "SoulX-Singer"
         self.weights = self.repo / "pretrained_models" / "SoulX-Singer" / "model.pt"
         self.voice = home / "voices" / "english-demo"
+
+    @property
+    def venv_python(self):
+        return self.env / "venv" / "bin" / "python"
 
     # Each part: is it there and whole?
 
     def env_ok(self):
         # The environment links to its Python by full path. If the singer's folder was moved
         # or copied, that link is dead or leads to the old place, though no file has changed.
-        if self.env.resolve() not in self.venv_python.resolve().parents:
+        if not os.access(self.venv_python, os.X_OK) or self.env.resolve() not in self.venv_python.resolve().parents:
             return False
         listed = read_json(self.env / "files.json")
         if listed is None:
@@ -412,8 +424,6 @@ class Singer:
 
     def build_env(self):
         """A complete environment, or none: files.json is written last, once it works."""
-        shutil.rmtree(self.env, ignore_errors=True)
-        self.env.mkdir(parents=True)
         unpack(self.archives / self.python["file"], self.env)
         run([self.env / "python" / "bin" / "python3", "-I", "-m", "venv", self.env / "venv"], "making the Python environment")
         pip = [self.venv_python, "-I", "-m", "pip", "install", "--no-index", "--no-deps", "--no-build-isolation",
@@ -434,24 +444,8 @@ class Singer:
             fail(f"testing the new environment failed: 'lights' became {sounds!r}, not {WORD_SOUNDS!r}")
         write_json(self.env / "files.json", tree(self.env))
 
-    def use_env(self):
-        """Point `venv` at the new environment in one step, then remove older ones."""
-        target, link = os.path.join(self.env.name, "venv"), self.home / "venv"
-        if not (link.is_symlink() and os.readlink(link) == target):
-            fresh = self.home / ".venv-new"
-            if fresh.is_symlink():
-                fresh.unlink()
-            fresh.symlink_to(target)
-            os.replace(fresh, link)
-        for old in self.home.glob("env-*"):
-            if old != self.env:
-                shutil.rmtree(old)
-
     def unpack_code(self):
         contents = code_files(self.archives / self.code["file"], self.code)  # obtain has checked them
-        for top in {name.split("/")[0] for name in contents}:  # nothing left over from another version
-            old = self.repo / top
-            shutil.rmtree(old) if old.is_dir() else old.unlink() if old.exists() else None
         for name, data in contents.items():
             (self.repo / name).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / name).write_bytes(data)
@@ -535,7 +529,90 @@ def install(lock, home, archive_dir, offline):
     system = supported_platform(lock)
     archives = archive_dir or home / "downloads"
     with claim(home):
+        if (home / ".singer-current").is_symlink():
+            route_public_paths(home)
         install_parts(Singer(lock, system, home, archives), lock, system, archive_dir is None, offline)
+
+
+# Public paths used by the renderer. Each follows the same release pointer.
+PUBLIC_PARTS = ("SoulX-Singer", "venv", "voices/english-demo")
+
+
+def route_public_paths(home):
+    """Move a pre-release-layout install behind the pointer, keeping its contents.
+    Each rename is recoverable if fetch is interrupted during this one-time migration."""
+    current = home / ".singer-current"
+    legacy = home / ".singer-legacy"
+    if not current.is_symlink():
+        legacy.mkdir(exist_ok=True)
+        current.symlink_to(legacy.name)
+    for name in PUBLIC_PARTS:
+        public = home / name
+        target = os.path.relpath(current / name, public.parent)
+        if public.is_symlink() and os.readlink(public) == target:
+            continue
+        public.parent.mkdir(parents=True, exist_ok=True)
+        if public.exists() or public.is_symlink():
+            saved = legacy / name
+            saved.parent.mkdir(parents=True, exist_ok=True)
+            if public.is_symlink():  # the old venv link is relative to home
+                if not saved.is_symlink():
+                    saved.symlink_to(os.path.relpath(public.resolve(), saved.parent))
+                public.unlink()
+            else:
+                public.rename(saved)
+        public.symlink_to(target)
+
+
+def stage_install(active, env, code, weights, voice):
+    home = active.home
+    release = Path(tempfile.mkdtemp(prefix=".singer-release-", dir=home))
+    staged = copy.copy(active)
+    staged.repo = release / "SoulX-Singer"
+    staged.weights = staged.repo / active.weights.relative_to(active.repo)
+    staged.voice = release / "voices" / "english-demo"
+    current = home / ".singer-current"
+    try:
+        if code:
+            for name in active.code["files"]:
+                target = staged.repo / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.link(active.repo / name, target)
+        else:
+            print("Unpacking the model's code", flush=True)
+            staged.unpack_code()
+        if weights:
+            staged.weights.parent.mkdir(parents=True, exist_ok=True)
+            os.link(active.weights, staged.weights)
+        else:
+            staged.place_weights()
+        if not env:
+            print("Building the Python environment (offline; about a minute)", flush=True)
+            staged.env = Path(tempfile.mkdtemp(prefix=active.env_prefix, dir=home))
+            staged.build_env()
+        elif not code:
+            sounds = run([staged.venv_python, "-I", "-c", WORD_TEST, staged.repo], "testing the updated code")
+            if sounds.strip().splitlines()[-1:] != [WORD_SOUNDS]:
+                fail("testing the updated code failed")
+        (release / "venv").symlink_to(os.path.relpath(staged.env / "venv", release))
+        if voice:
+            shutil.copytree(active.voice, staged.voice)
+        else:
+            print("Cutting the English demo voice", flush=True)
+            staged.make_voice()
+        route_public_paths(home)
+        fresh = home / ".singer-next"
+        fresh.unlink(missing_ok=True)
+        fresh.symlink_to(release.name)
+        os.replace(fresh, current)
+    finally:
+        if current.resolve() != release.resolve():
+            shutil.rmtree(release)
+            if staged.env != active.env:
+                shutil.rmtree(staged.env)
+    for old in [home / ".singer-legacy", *home.glob(".singer-release-*"), *home.glob("env-*")]:
+        if old.is_dir() and old not in (release, staged.env):
+            shutil.rmtree(old)
 
 
 def install_parts(singer, lock, system, own, offline):
@@ -563,24 +640,15 @@ def install_parts(singer, lock, system, own, offline):
         archives.mkdir(parents=True, exist_ok=True)
         obtain(items, archives, own, offline)
 
-    if not code:
-        print("Unpacking the model's code", flush=True)
-        singer.unpack_code()
-    if not weights:
-        singer.place_weights()
-    if not env:
-        print("Building the Python environment (offline; about a minute)", flush=True)
-        singer.build_env()
-    singer.use_env()
-    if not voice:
-        print("Cutting the English demo voice", flush=True)
-        singer.make_voice()
+    ready = env and code and weights and voice and (home / "venv").resolve() == (singer.env / "venv").resolve()
+    if not ready:
+        stage_install(singer, env, code, weights, voice)
     if own and archives.is_dir():  # leftovers of versions no longer used
         keep = {i["file"] for i in [singer.model, singer.code, singer.python, *singer.packages, *singer.data]}
         for old in archives.iterdir():
             if old.is_file() and old.name not in keep:
                 old.unlink()
-    if env and code and weights and voice:
+    if ready:
         print("Already installed; every file is as it should be.")
     print(f"The singer is ready. Try:\n  neomusic render '{EXAMPLE}' -o harbour-lights.wav", flush=True)
 

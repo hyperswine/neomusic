@@ -12,6 +12,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
 import re
 import shutil
 import sys
@@ -346,11 +347,43 @@ class FetchSingerTests(unittest.TestCase):
             self.assertIn("would land outside", str(stopped.exception))
             self.assertFalse(folder.exists())
 
+    def test_offline_repair_restores_executable_python(self):
+        self.fetch()
+        python = self.home / "venv/bin/python"
+        python.chmod(0o644)
+        output, asked = self.fetch(offline=True)
+        self.assertEqual(asked, [])
+        self.assertNotIn("Already installed", output)
+        self.assertTrue(os.access(python, os.X_OK))
+
+    def test_upgrade_from_the_original_directory_layout(self):
+        self.fetch()
+        current = (self.home / ".singer-current").resolve()
+        env = (self.home / "venv").resolve().parent
+        for name in fetch.PUBLIC_PARTS:
+            public = self.home / name
+            public.unlink()
+            if name == "venv":
+                public.symlink_to(Path(env.name) / "venv")
+            else:
+                (current / name).rename(public)
+        (self.home / ".singer-current").unlink()
+        shutil.rmtree(current)
+        self.lock = stand_in(self.server.folder, self.base, version="2")
+        self.fetch()
+        self.assert_whole()
+        self.assertTrue(os.access(self.home / "venv/bin/python", os.X_OK))
+
     def test_a_new_version_replaces_the_old_one_only_when_it_works(self):
         self.fetch()
         old = (self.home / "venv").resolve()
-        self.lock = stand_in(self.server.folder, self.base, sounds="broken", version="2")
+        before = fetch.tree(self.home / "SoulX-Singer")
+        with patch.dict(CODE, {"cli/inference.py": b"# changed code"}), patch.dict(
+            globals(), {"WEIGHTS": WEIGHTS[::-1]}
+        ):
+            self.lock = stand_in(self.server.folder, self.base, sounds="broken", version="2")
         self.assertIn("testing the new environment failed", self.refused())
+        self.assertEqual(fetch.tree(self.home / "SoulX-Singer"), before)
         self.assertEqual((self.home / "venv").resolve(), old)
         self.assertTrue((old / "bin/python").is_file())
         self.lock = stand_in(self.server.folder, self.base, version="3")
@@ -366,6 +399,17 @@ class LockTests(unittest.TestCase):
 
     def setUp(self):
         self.lock = json.loads(fetch.LOCK.read_text())
+
+    def test_macos_minimum_is_checked_before_claiming_the_install_folder(self):
+        lock = json.loads(fetch.LOCK.read_text())
+        with tempfile.TemporaryDirectory() as folder, patch.object(fetch, "this_platform", return_value="macos-arm64"):
+            home = Path(folder) / "singer"
+            with patch.object(fetch.platform, "mac_ver", return_value=("13.6.9", (), "")):
+                with self.assertRaisesRegex(SystemExit, "macOS 14 or later"):
+                    fetch.install(lock, home, None, False)
+            self.assertFalse(home.exists())
+            with patch.object(fetch.platform, "mac_ver", return_value=("14.0", (), "")):
+                self.assertEqual(fetch.supported_platform(lock), "macos-arm64")
 
     def test_every_file_is_pinned_to_a_server_version_and_sum(self):
         lock = self.lock
