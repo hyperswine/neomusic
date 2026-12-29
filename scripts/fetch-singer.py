@@ -640,14 +640,15 @@ def install_parts(singer, lock, system, own, offline):
         archives.mkdir(parents=True, exist_ok=True)
         obtain(items, archives, own, offline)
 
-    if not all((env, code, weights, voice)):
+    ready = env and code and weights and voice and (home / "venv").resolve() == (singer.env / "venv").resolve()
+    if not ready:
         stage_install(singer, env, code, weights, voice)
     if own and archives.is_dir():  # leftovers of versions no longer used
         keep = {i["file"] for i in [singer.model, singer.code, singer.python, *singer.packages, *singer.data]}
         for old in archives.iterdir():
             if old.is_file() and old.name not in keep:
                 old.unlink()
-    if env and code and weights and voice:
+    if ready:
         print("Already installed; every file is as it should be.")
     print(f"The singer is ready. Try:\n  neomusic render '{EXAMPLE}' -o harbour-lights.wav", flush=True)
 
