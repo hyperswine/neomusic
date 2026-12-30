@@ -83,7 +83,20 @@ within 20 ms; rendering checks this too. *Why:* the singer hears the recording
 from its start while it reads the score. If one is longer, other words sound
 under those notes and every line comes out garbled, with no error to say why.
 Use it to verify a sample pack. A WAV data chunk must fit in the file and contain whole sample
-frames. A final alignment byte may be absent. Neither mode decodes audio or checks render-time region coverage.
+frames. A final alignment byte may be absent. Neither mode decodes audio.
+
+`--assets` also matches every note of a sampled instrument to a recording in
+its map. A note with none is an error naming the instrument, the bar and the
+keys the map has, one line for each instrument and key:
+
+```text
+rock/guitar-direct.sfz: nothing recorded for key 88 at velocity 99 (E6; first in lead, bar 45; the map's keys are 33 to 86)
+```
+
+`render`, `play` and `analyze` make the same check before they synthesize
+anything. *Why:* this used to be found only when rendering reached the
+instrument, which in a score with sung lines was after every line had been
+sung ([#58](https://github.com/hyperswine/neomusic/issues/58)).
 
 ### play
 
@@ -707,6 +720,13 @@ neomusic has **no config file**, and no cache besides the sample directory, the
 singer's directory and the sung lines. A `cabal install` from Hackage leaves the
 helper scripts out, so `samples fetch`, `singer fetch` and sung audio need
 Homebrew, a release archive or a checkout.
+
+The scripts are looked for in this order: `share/neomusic/scripts` beside the
+binary's `bin` (Homebrew), `scripts` beside the binary (a release archive),
+`scripts` in the checkout the binary was built in, then `scripts` in the
+working directory when that is a checkout. A binary from `cabal build`
+therefore works from any folder. When a script is not found, the error lists
+the places that were tried.
 
 | Environment variable | Meaning |
 |---|---|

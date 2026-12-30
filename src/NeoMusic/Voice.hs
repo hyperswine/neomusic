@@ -7,6 +7,7 @@ module NeoMusic.Voice
   , VoiceRunnerConfig (..), VoiceBackend (..)
   , scorePhrases, encodeVoiceRequest, parseVoiceResponse
   , defaultVoiceCacheDir, defaultSoulXDir, runnerCandidates, findVoiceRunner
+  , scriptPlaces, scriptPlacesFrom
   , defaultVoiceRunnerConfig, runVoiceRunner
   , loadVoiceRef, hasSungPerformance, synthesizeTimeline
   ) where
@@ -286,10 +287,40 @@ runnerCandidates exeDir cwd inCheckout =
 
 findVoiceRunner :: IO (Maybe FilePath)
 findVoiceRunner = do
-  exeDir <- takeDirectory <$> (getExecutablePath >>= canonicalizePath)
-  inCheckout <- doesFileExist "neomusic.cabal"
-  found <- filterM doesFileExist (runnerCandidates exeDir "." inCheckout)
+  found <- scriptPlaces "voice-runner.py" >>= filterM doesFileExist
   pure (case found of (f : _) -> Just f; [] -> Nothing)
+
+-- | Every place a script neomusic ships (by its name in scripts/) is looked
+-- for, in order, for this executable and working directory.
+scriptPlaces :: FilePath -> IO [FilePath]
+scriptPlaces name = do
+  -- canonicalizePath resolves Homebrew's bin/ symlink to the Cellar, where
+  -- share/neomusic sits beside bin/ in the same keg.
+  exeDir <- takeDirectory <$> (getExecutablePath >>= canonicalizePath)
+  scriptPlacesFrom exeDir "." name
+
+-- | 'scriptPlaces' for an executable in @exeDir@ run from @cwd@: the Homebrew
+-- layout (@bin/../share/neomusic@), an unpacked release archive (the script
+-- beside the binary), the checkout the binary was built in, then a checkout
+-- that is the working directory.
+--
+-- The binary's own checkout is found by walking up from @exeDir@ to a folder
+-- holding @neomusic.cabal@. Without it a binary from @cabal build@, which sits
+-- deep in @dist-newstyle@, found its scripts only when started from the
+-- checkout's top folder (issue 57). It comes before the working directory
+-- because those are the scripts the binary was built with.
+scriptPlacesFrom :: FilePath -> FilePath -> FilePath -> IO [FilePath]
+scriptPlacesFrom exeDir cwd name = do
+  own <- checkoutAbove exeDir
+  inCheckout <- doesFileExist (cwd </> "neomusic.cabal")
+  pure (nub ([ takeDirectory exeDir </> "share" </> "neomusic" </> script, exeDir </> script ]
+    ++ [dir </> script | Just dir <- [own]] ++ [cwd </> script | inCheckout]))
+  where
+    script = "scripts" </> name
+    checkoutAbove dir = do
+      here <- doesFileExist (dir </> "neomusic.cabal")
+      let parent = takeDirectory dir
+      if here then pure (Just dir) else if parent == dir then pure Nothing else checkoutAbove parent
 
 defaultVoiceRunnerConfig :: IO VoiceRunnerConfig
 defaultVoiceRunnerConfig = do
@@ -316,8 +347,9 @@ runVoiceRunner cfg = runVoiceJson cfg . encodeVoiceRequest
 runVoiceJson :: VoiceRunnerConfig -> String -> IO (Either String VoiceResponse)
 runVoiceJson cfg request = do
   case (vrcScript cfg, vrcPython cfg) of
-    (Nothing, _) ->
-      pure (Left "voice runner scripts/voice-runner.py was not found beside the neomusic binary; an install from Hackage leaves it out, so sung audio needs Homebrew, a release archive or a checkout")
+    (Nothing, _) -> do
+      places <- scriptPlaces "voice-runner.py"
+      pure (Left ("voice runner scripts/voice-runner.py was not found; an install from Hackage leaves it out, so sung audio needs Homebrew, a release archive or a checkout. Looked for " ++ intercalate ", " places))
     (_, Nothing) ->
       pure (Left "python3 was not found on PATH (needed by scripts/voice-runner.py)")
     (Just script, Just python) ->

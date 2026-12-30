@@ -8,6 +8,7 @@ module NeoMusic.Singer
   ( SingerCommand (..), SingerFetchOpts (..), defaultSingerFetchOpts, singerMarker, runSinger ) where
 
 import NeoMusic.Samples (cleanFolder, findScript)
+import Data.List (intercalate)
 import NeoMusic.Voice (defaultSoulXDir)
 import System.Directory (findExecutable)
 import System.Exit (ExitCode (..), die, exitWith)
@@ -46,8 +47,8 @@ runSinger command = case command of
 fetch :: SingerFetchOpts -> IO ()
 fetch opts = do
   home <- defaultSoulXDir
-  script <- findScript "fetch-singer.py" >>= maybe (die ("singer fetch: scripts/fetch-singer.py was not found beside the "
-    ++ "neomusic binary (share/neomusic/scripts in a Homebrew install). An install from Hackage leaves it out: use Homebrew, a release archive or a neomusic checkout.")) pure
+  script <- findScript "fetch-singer.py" >>= either (\places -> die ("singer fetch: scripts/fetch-singer.py was not found. "
+    ++ "An install from Hackage leaves it out: use Homebrew, a release archive or a neomusic checkout. Looked for " ++ intercalate ", " places)) pure
   python <- findExecutable "python3" >>= maybe (die "singer fetch needs python3 on PATH (3.9 or later)") pure
   status <- rawSystem python ([script, "--home", home] ++ maybe [] (\d -> ["--archive-dir", d]) (singerArchiveDir opts)
     ++ ["--offline" | singerOffline opts])

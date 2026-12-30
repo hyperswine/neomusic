@@ -15,6 +15,15 @@ NeoMusic uses four-part [PVP](https://pvp.haskell.org/) versions
 - Timed spoken cues (#51) with natural voice playback, tempo-aware overrun checks,
   instrument routing, cue annotations, and independent speech caching.
 
+- **A note outside a sampled instrument's range is reported before rendering
+  starts (#58).** `check --assets`, `render`, `play` and `analyze` now match every
+  note to a recording in its map first, and name the instrument, the bar and
+  the keys the map has. It used to be found only when rendering reached the
+  instrument, after every sung line had been sung.
+- **A `neomusic` built with `cabal build` finds its scripts from any folder
+  (#57).** Sung audio, `samples fetch` and `singer fetch` also look in the
+  checkout the binary was built in, and the error lists where they looked.
+
 - **Documentation:** [architecture review](docs/2026-12-28-NEOMUSIC-ARCHITECTURE-REVIEW.md) (#49). Records remaining design edges and suggested regression tests; no runtime or API changes.
 
 ## 1.0.4.0

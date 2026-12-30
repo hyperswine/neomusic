@@ -9,7 +9,7 @@ import qualified Data.Vector.Unboxed as VU
 import Hedgehog
 import qualified NeoMusic.Audio as A
 import NeoMusic.Language
-  ( Document (..), checkAssets, checkDocument, documentVoices, loadDocument, loadViewDocument
+  ( Document (..), checkAssets, checkDocument, documentCoverage, documentVoices, loadDocument, loadViewDocument
   , parseDocument, parseSounds )
 import NeoMusic.Midi (midi)
 import NeoMusic.Numeric (numericPage, plain)
@@ -91,6 +91,50 @@ voiceGroup = Group "NeoMusic voice runner, sung primitive, and phrase cache"
         [ "/usr/local/share/neomusic/scripts/voice-runner.py"
         , "/usr/local/bin/scripts/voice-runner.py"
         , "/repo/scripts/voice-runner.py" ])
+
+  , ("a binary built in a checkout finds its scripts from any working directory", withTests 1 $ property $ do
+      -- cabal puts the binary deep in dist-newstyle. Its own checkout is found by
+      -- walking up to neomusic.cabal, whatever folder the command is run from.
+      (elsewhere, inOther, installed) <- evalIO $ withSystemTempDirectory "neomusic-places" $ \dir -> do
+        let repo = dir </> "repo"
+            exeDir = repo </> "dist-newstyle" </> "build" </> "arch" </> "ghc" </> "neomusic"
+            other = dir </> "other"
+            songs = dir </> "songs"
+            bin = dir </> "keg" </> "bin"
+        mapM_ (createDirectoryIfMissing True) [exeDir, other, songs, bin]
+        writeFile (repo </> "neomusic.cabal") ""
+        writeFile (other </> "neomusic.cabal") ""
+        a <- scriptPlacesFrom exeDir songs "voice-runner.py"
+        b <- scriptPlacesFrom exeDir other "voice-runner.py"
+        c <- scriptPlacesFrom bin songs "voice-runner.py"
+        let rel = map (drop (length dir + 1))
+        pure (rel a, rel b, rel c)
+      let script = "scripts" </> "voice-runner.py"
+          built = "repo" </> "dist-newstyle" </> "build" </> "arch" </> "ghc"
+          own = [built </> "share" </> "neomusic" </> script, built </> "neomusic" </> script, "repo" </> script]
+      elsewhere === own
+      -- The binary's own checkout comes before a checkout it is merely run in.
+      inOther === own ++ ["other" </> script]
+      -- An installed binary, run outside any checkout, looks in the two installed places only.
+      installed === ["keg" </> "share" </> "neomusic" </> script, "keg" </> "bin" </> script])
+
+  , ("a note outside a sampled map is reported before any sung line is synthesized", withTests 1 $ property $ do
+      -- The singer is the slow part of a render. A guitar note with no recording
+      -- must stop the render first: documentCoverage needs no singer and no audio.
+      loaded <- evalIO $ withSystemTempDirectory "neomusic-sung-range" $ \dir -> do
+        writeTinyVoiceFolder (dir </> "voices" </> "alto")
+        A.pcmWavBits 16 (dir </> "a.wav") 16000 [VU.generate 160 (\i -> 0.3 * sin (fromIntegral i / 5))]
+        writeFile (dir </> "inst.sfz") "<region> sample=a.wav pitch_keycenter=57 lokey=55 hikey=60\n"
+        writeFile (dir </> "song.neomusic") (unlines
+          [ "tempo 120", "meter 4", "tuning 12 at C4"
+          , "sound alto = sung \"voices/alto\"", "sound g = sampled \"inst.sfz\""
+          , "instrument s = alto", "instrument gtr = g"
+          , "s: \"ooh_ ahh\" [0 2 4] _", "gtr: 0 0 0 0 0 24:3" ])
+        loadDocument [] (dir </> "song.neomusic")
+      doc <- evalEither loaded
+      assert (hasSungPerformance (performance doc))
+      assert (either (isInfixOf "nothing recorded for key 84 at velocity 127 (C6; first in gtr, bar 2; the map's keys are 55 to 60)")
+        (const False) (documentCoverage doc)))
 
   , ("encodeVoiceRequest and runVoiceRunner round-trip with mock backend and phrase cache", withTests 1 $ property $ do
       let prompt = VoicePhrase "prompt" "English" ScoreControl
