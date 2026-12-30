@@ -249,6 +249,10 @@ final refrain in E major. [Score](examples/neomusic/canopy-lights-v3.neomusic).
 NeoMusic was split out of [HaskPlayground](https://github.com/hyperswine/HaskPlayground)
 on 2026-10-21 with its history.
 
+## Scripting
+
+Scripts around this project (build, test, release and other tooling) are written in [Sol](https://github.com/hyperswine/fprisc), the scripting language of the FP-RISC toolchain, and run with `sol script.sol`. Write new scripts in Sol only: no new Bash or Python scripts. Bash and Python scripts already here stay until they are ported. This is about tooling scripts, not programs written in those languages.
+
 ## License
 
 MIT, Copyright (c) 2026 Jasen Qin (hyperswine); see [LICENSE](LICENSE).
