@@ -14,11 +14,13 @@ module NeoMusic.Samples
 import Control.Exception (IOException, try)
 import Control.Monad (filterM, forM, unless, when)
 import Data.Char (toLower)
+import Data.List (intercalate)
+import NeoMusic.Voice (scriptPlaces)
 import System.Directory
   ( XdgDirectory (XdgData), canonicalizePath, createDirectoryIfMissing, doesDirectoryExist, doesFileExist
   , findExecutable, getFileSize, getXdgDirectory, listDirectory, pathIsSymbolicLink, removeDirectory
   , removeDirectoryRecursive )
-import System.Environment (getExecutablePath, lookupEnv)
+import System.Environment (lookupEnv)
 import System.Exit (ExitCode (..), die)
 import System.FilePath (searchPathSeparator, takeDirectory, (</>))
 import System.IO (hFlush, hIsTerminalDevice, stdin, stdout)
@@ -137,14 +139,12 @@ scriptCandidates name exeDir cwd inCheckout =
   where script = "scripts" </> name
 
 -- | A script neomusic ships, by its name in scripts/.
-findScript :: FilePath -> IO (Maybe FilePath)
+-- 'Left' is every place it was looked for ('scriptPlaces'), for the error.
+findScript :: FilePath -> IO (Either [FilePath] FilePath)
 findScript name = do
-  -- canonicalizePath resolves Homebrew's bin/ symlink to the Cellar, where
-  -- share/neomusic sits beside bin/ in the same keg.
-  exeDir <- takeDirectory <$> (getExecutablePath >>= canonicalizePath)
-  inCheckout <- doesFileExist "neomusic.cabal"
-  found <- filterM doesFileExist (scriptCandidates name exeDir "." inCheckout)
-  pure (case found of (f : _) -> Just f; [] -> Nothing)
+  places <- scriptPlaces name
+  found <- filterM doesFileExist places
+  pure (case found of (f : _) -> Right f; [] -> Left places)
 
 -- | Run a samples command. Failures exit 1 through 'die'.
 runSamples :: SamplesCommand -> IO ()
@@ -163,8 +163,8 @@ runSamples command = case command of
 fetch :: FetchOpts -> IO ()
 fetch opts = do
   target <- samplesTarget
-  script <- findScript "fetch-samples.py" >>= maybe (die ("samples fetch: scripts/fetch-samples.py was not found beside the neomusic "
-    ++ "binary (share/neomusic/scripts in a Homebrew install). Reinstall neomusic, or run it from a neomusic checkout.")) pure
+  script <- findScript "fetch-samples.py" >>= either (\places -> die ("samples fetch: scripts/fetch-samples.py was not found. "
+    ++ "Reinstall neomusic, or use a neomusic checkout. Looked for " ++ intercalate ", " places)) pure
   python <- findExecutable "python3" >>= maybe (die ("samples fetch needs python3 on PATH (the downloads are checked and "
     ++ "unpacked by " ++ script ++ "); the acoustic and rock libraries also need ffmpeg, and rock needs bsdtar or 7z.")) pure
   createDirectoryIfMissing True target

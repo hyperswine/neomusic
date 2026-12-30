@@ -137,10 +137,14 @@ readViewDocument path = do
 
 -- | A document with the recordings it names, found next to it or under each
 -- directory in NEOMUSIC_SAMPLES.
+--
+-- A note no recording answers stops here ('documentCoverage'), before a sung
+-- line is sent to the singer or anything is synthesized.
 readDocument :: FilePath -> IO Document
 readDocument path = do
   dirs <- sampleDirs
-  loadDocument dirs path >>= orDie
+  doc <- loadDocument dirs path >>= orDie
+  doc <$ orDie (documentCoverage doc)
 
 -- | The directories searched for recordings: NEOMUSIC_SAMPLES, or the
 -- default that `neomusic samples fetch` fills ("NeoMusic.Samples").

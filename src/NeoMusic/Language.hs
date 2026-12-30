@@ -6,7 +6,7 @@
 -- document; a document's own definitions shadow it. See docs/2026-10-13-NEOMUSIC-PRELUDE.md.
 module NeoMusic.Language
   ( Document(..), SheetView(..), sectionSpans, Staff(..), Assets(..), noAssets
-  , parseDocument, parseDocumentWith, parseDocumentWithVoices, checkDocument, documentAssets, documentVoices, loadDocument, loadViewDocument, checkDocumentWithWarnings, checkAssets, checkAssetsWithWarnings
+  , parseDocument, parseDocumentWith, parseDocumentWithVoices, checkDocument, documentAssets, documentVoices, loadDocument, loadViewDocument, checkDocumentWithWarnings, checkAssets, checkAssetsWithWarnings, documentCoverage
   , parseSounds, parseSoundsWith, parseSoundsWithVoices, prettyScore, pitchNumber ) where
 
 import qualified Control.Exception as E
@@ -440,7 +440,8 @@ loadVoiceDir dirs docPath voicePath = do
 -- document declares (unused ones included): each SFZ map, WAV header, room impulse, and
 -- sung voice folder is validated as 'loadDocument' would, without invoking the singing
 -- runner. The summary is the plain check's, so the two modes agree on count and duration.
--- Sample audio is not decoded and no note is matched to a region: that stays a render-time check.
+-- Sample audio is not decoded. Every note is matched to a region of its map
+-- ('documentCoverage'), which needs the maps and the score but no audio.
 checkAssets :: [FilePath] -> FilePath -> IO (Either String (Int, Double))
 checkAssets dirs path = fmap (fmap fst) (checkAssetsWithWarnings dirs path)
 
@@ -453,7 +454,29 @@ checkAssetsWithWarnings dirs path = do
       loaded <- loadAssets loadVoiceDir dirs path input
       -- Parsing again with the real recordings runs the checks that need them: a map with no
       -- regions, a mono/stereo recording, an empty room impulse, a voice folder.
-      pure (loaded >>= \(assets, voiceMap) -> parseDocumentWithVoices assets voiceMap input >> pure summary)
+      pure (loaded >>= \(assets, voiceMap) -> parseDocumentWithVoices assets voiceMap input >>= documentCoverage >> pure summary)
+
+-- | Every note of a sampled instrument has a recording that answers it
+-- ('A.sampleCoverage'), for a document read with its recordings. A note with
+-- none is named by instrument and bar, with the keys its map covers.
+--
+-- @neomusic@ runs this in @check --assets@ and before @render@, @play@ and
+-- @analyze@ synthesize anything. It used to be found only when rendering
+-- reached the instrument, which in a score with sung lines was after every
+-- line had been sung (issue 58).
+documentCoverage :: Document -> Either String ()
+documentCoverage doc = do
+  -- Speech has no recording until it is spoken, and no map to cover.
+  let music = withoutSpeech (score doc)
+      perf = performance doc
+  timeline <- render perf music
+  (total, _) <- flatten music
+  let beats = fromIntegral (meter (sheetView doc)) :: Rational
+      -- When each bar starts, in seconds. A note belongs to the last bar that
+      -- has started by its onset; a humanized note is only ever late, never early.
+      starts = [beatSeconds perf music (fromIntegral bar * beats) | bar <- [0 .. max 0 (ceiling (total / beats) - 1 :: Int)]]
+      bar v = "bar " ++ show (max 1 (length (takeWhile (<= A.start v + 1e-9) starts)))
+  A.sampleCoverage bar (A.notes timeline)
 
 -- | @sound NAME [from BASE] parts...@ or @sound NAME = voice@.
 soundParser :: Parser (Name, SoundDef)

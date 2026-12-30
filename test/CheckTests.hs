@@ -10,7 +10,7 @@ import Hedgehog
 import qualified Data.Vector.Unboxed as VU
 import qualified NeoMusic.Audio as A
 import NeoMusic.Language
-import NeoMusic.Score (render)
+import NeoMusic.Score (Performance (..), render)
 import System.FilePath ((</>))
 import System.IO.Temp (withSystemTempDirectory)
 
@@ -116,4 +116,38 @@ checkGroup = Group "asset-free check"
       assets <- evalIO (assetsIn (\dir -> tinyPack dir >> A.pcmWavBits 16 (dir </> "room.wav") 16000 [VU.empty]) recorded)
       assert (either (isInfixOf "empty") (const False) assets)
       assert (not (isLeft (checkDocument recorded))))
+  , ("--assets names every note no recording answers, by instrument, bar and the map's keys", withTests 1 $ property $ do
+      -- The map covers keys 55-60 and 70-72 (C4 is key 60). Bar 1 is in range.
+      -- Bar 2 has a note above the map, bar 3 one below it and one in the gap
+      -- between its regions; the gap note comes back in bar 4 and is listed once.
+      let gapped dir = do
+            tinyWav (dir </> "a.wav")
+            writeFile (dir </> "inst.sfz") (unlines
+              [ "<region> sample=a.wav pitch_keycenter=57 lokey=55 hikey=60"
+              , "<region> sample=a.wav pitch_keycenter=71 lokey=70 hikey=72" ])
+          song notes = unlines
+            [ "tempo 120", "meter 4", "tuning 12 at C4", "sound s = sampled \"inst.sfz\"", "master rate 16000"
+            , "instrument x = s", "x: " ++ notes ]
+          far = song "0 -2 -5 12  0 0 0 28  -30 0 5 0  5 0 0 0"
+          says expected = either (isInfixOf expected) (const False)
+      outside <- evalIO (assetsIn gapped far)
+      annotateShow outside
+      either (length . lines) (const 0) outside === 3
+      assert (says "nothing recorded for key 88 at velocity 127 (E6; first in x, bar 2; the map's keys are 55 to 72)" outside)
+      assert (says "nothing recorded for key 30 at velocity 127 (F#1; first in x, bar 3; the map's keys are 55 to 72)" outside)
+      assert (says "nothing recorded for key 65 at velocity 127 (F4; first in x, bar 3; no region of the map takes that key" outside)
+      -- The plain check opens no map, so it still passes; a score inside the map passes both.
+      assert (not (isLeft (checkDocument far)))
+      inside <- evalIO (assetsIn gapped (song "0 -2 -5 12  0 10 11 12"))
+      inside === checkDocument (song "0 -2 -5 12  0 10 11 12")
+      -- A loaded document reports the same before anything is rendered, and
+      -- rendering it anyway still refuses, naming the instrument and the time.
+      loaded <- evalIO $ withSystemTempDirectory "neomusic" $ \dir -> do
+        gapped dir
+        writeFile (dir </> "song.neomusic") far
+        loadDocument [] (dir </> "song.neomusic")
+      doc <- evalEither loaded
+      assert (says "(E6; first in x, bar 2; the map's keys are 55 to 72)" (documentCoverage doc))
+      let rendered = render (performance doc) (score doc) >>= A.renderTimelineMix (mix (performance doc))
+      assert (says "first in x, 3.500 s" (() <$ rendered)))
   ]

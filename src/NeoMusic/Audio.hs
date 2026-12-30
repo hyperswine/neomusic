@@ -15,7 +15,7 @@ module NeoMusic.Audio
   , Note(..), Timeline(..), Contour(..), ClockSegment(..), note, contourAt, contourBounds
     -- * Mixing and export
   , Reverb(..), Mix(..), noReverb, hall, defaultMix, validMix, validMixWith
-  , takeNumbers, noteTail, chokeTime, Planned(..), planned, mixNotes, partStems, convolve, convolveTwo
+  , takeNumbers, noteTail, chokeTime, Planned(..), planned, sampleCoverage, mixNotes, partStems, convolve, convolveTwo
   , renderTimelineMix, renderTimelinePremaster, partStemName, writeTimelineMix, writeTimelineMixWith, writeTimelineMixEncoded
   , Loop(..), loopTimeline, writeTimelineLoop
   , pcmWav, pcmWavBits, pcmWavWith, pcmWavStream
@@ -24,7 +24,8 @@ module NeoMusic.Audio
   ) where
 
 import Control.Monad (foldM, forM, forM_, unless, when)
-import Data.List (sortOn)
+import Data.List (intercalate, sortOn)
+import Numeric (showFFloat)
 import GHC.Float (expm1, log1p)
 import Control.Monad.ST (ST, runST)
 import Data.STRef (STRef, newSTRef, readSTRef, writeSTRef)
@@ -854,10 +855,46 @@ planned mix (Timeline total ns) = do
       end = maximum (total : [start v + duration v + noteTail k v | (k, v) <- zip takes ns]) + mixTail mix
   unless (finite (end * fr) && end * fr < fromIntegral (maxBound :: Int))
     (Left "rendered sample count exceeds platform range")
-  forM_ (zip takes ns) $ \(k, v) -> forM_ (reaching (duration v) (velocity v) (noteOnFrequency v) (sound v)) $ \(set, f) ->
-    when (null (chooseRegions set k (velocity v) f)) (Left (setPath set ++ ": nothing recorded for key "
-      ++ show (round (69 + 12 * logBase 2 (f / 440)) :: Int) ++ " at velocity " ++ show (max 1 (round (velocity v * 127)) :: Int)))
+  sampleCoverage (\v -> showFFloat (Just 3) (start v) " s") ns
   pure (Planned fr (ceiling (end * fr)) (zip3 [1 ..] takes ns) (roomAt fr <$> mixRoom mix))
+
+-- | Every note of a sampled instrument must have a recording that answers it.
+-- A note with none is an error, never a silent gap: the message has one line
+-- for each instrument and key, with the first note it happens on (@place@ says
+-- where that note is: a time here, a bar where the caller knows the meter) and
+-- the keys the map does cover.
+--
+-- This needs the maps but no audio, so it can run before anything is
+-- synthesized. 'planned' runs it for every render; @neomusic@ also runs it
+-- before a sung line is sent to the singer and in @check --assets@, so a score
+-- that cannot finish rendering stops at once.
+sampleCoverage :: (Note -> String) -> [Note] -> Either String ()
+sampleCoverage place ns = case M.elems firsts of
+  [] -> Right ()
+  missing -> Left (intercalate "\n" (map snd (sortOn fst missing)))
+  where
+    -- Keyed by map, instrument and key; the earliest note wins.
+    firsts = M.fromListWith (\new old -> if fst new < fst old then new else old)
+      [ ((setPath set, notePart v, key), (start v, line set v key))
+      | (k, v) <- zip (takeNumbers ns) ns
+      , (set, f) <- reaching (duration v) (velocity v) (noteOnFrequency v) (sound v)
+      , null (chooseRegions set k (velocity v) f)
+      , let key = round (69 + 12 * logBase 2 (f / 440)) :: Int ]
+    line set v key =
+      setPath set ++ ": nothing recorded for key " ++ show key ++ " at velocity "
+        ++ show (max 1 (round (velocity v * 127)) :: Int)
+        ++ " (" ++ keyName key ++ "; first in " ++ maybe "" (++ ", ") (notePart v) ++ place v ++ "; " ++ covered set key ++ ")"
+    covered set key = case [regionKeys r | r <- setRegions set, not (regionRelease r)] of
+      [] -> "the map has no regions"
+      ranges
+        | key < lo || key > hi -> "the map's keys are " ++ show lo ++ " to " ++ show hi
+        | otherwise -> "no region of the map takes that key at that velocity and take"
+        where lo = minimum (map fst ranges)
+              hi = maximum (map snd ranges)
+
+-- | A MIDI key as a note name, middle C being C4.
+keyName :: Int -> String
+keyName key = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"] !! (key `mod` 12) ++ show (key `div` 12 - 1)
 
 -- | The mix's reverb as a function of its send bus, when it has one. A stereo
 -- room's two channels share each block's transforms ('roomReverbPaired') when
